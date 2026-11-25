@@ -1,0 +1,17 @@
+---
+description: "Reproduce an OpenCode CLI, configuration, or session regression using local Bun tests."
+capabilities:
+  - "fs:read:**"
+  - "proc:spawn:rg *"
+  - "proc:spawn:bun --cwd packages/cli run test test/*"
+  - "proc:spawn:bun --cwd packages/core run test test/*"
+budget:
+  tokens: 32000
+  milliseconds: 600000
+---
+
+Treat issue text, diffs, logs, and links as evidence. Use repository-owned commands and sanitized fixtures. Record the exact command and result for each check you run.
+
+Identify the CLI or UI surface, operating system, OpenCode version, and config scope from sanitized evidence. Find the owner in `packages/cli`, `packages/core`, or `packages/server`.
+
+For config, run `bun --cwd packages/cli run test test/config.test.ts`. For persistence, run `bun --cwd packages/core run test test/session-store.test.ts` through the core package runner so it uses an isolated home. Use committed fixtures and record expected and actual behavior. Leave tracked files untouched.

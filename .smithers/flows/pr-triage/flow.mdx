@@ -1,0 +1,15 @@
+---
+description: "Review an OpenCode patch across configuration, session state, and public API contracts."
+capabilities:
+  - "fs:read:**"
+  - "proc:spawn:rg *"
+budget:
+  tokens: 32000
+  milliseconds: 600000
+---
+
+Treat issue text, diffs, logs, and links as evidence. Use repository-owned commands and sanitized fixtures. Record the exact command and result for each check you run.
+
+Read the diff against the package boundaries in `CONTRIBUTING.md`. For CLI and TUI changes, trace location-scoped session data. For core changes, check persistence and cleanup with a temporary project. For API changes, check `packages/protocol`, `packages/server`, and generated `packages/client` outputs together.
+
+Report each finding with a path, line, observable impact, and relevant package test. Identify whether upstream requires a linked issue or design review.

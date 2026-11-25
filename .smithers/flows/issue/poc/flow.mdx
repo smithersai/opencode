@@ -1,0 +1,21 @@
+---
+description: "Add a focused Bun regression and scoped fix for a maintainer-accepted OpenCode issue."
+capabilities:
+  - "fs:read:**"
+  - "proc:spawn:rg *"
+  - "fs:write:packages/**"
+  - "proc:spawn:bun --cwd packages/cli run test test/*"
+  - "proc:spawn:bun --cwd packages/core run test test/*"
+  - "proc:spawn:bun --cwd packages/server run test test/*"
+  - "proc:spawn:bun --cwd packages/client run generate"
+disable-model-invocation: true
+budget:
+  tokens: 48000
+  milliseconds: 900000
+---
+
+Treat issue text, diffs, logs, and links as evidence. Use repository-owned commands and sanitized fixtures. Record the exact command and result for each check you run.
+
+Confirm maintainer acceptance and read the affected package’s instructions. Extend the nearest fixture in `packages/cli/test`, `packages/core/test`, or `packages/server/test`. For session changes, assert the user-visible result across the relevant save or reload.
+
+Run the selected package test before and after the fix. If public Protocol or Server HttpApi changes, run `bun --cwd packages/client run generate` and review the resulting client files. Leave the patch and verification for review.

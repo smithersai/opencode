@@ -1,0 +1,66 @@
+{
+  "sections": [
+    {
+      "audience": "maintainer",
+      "title": "Maintain OpenCode",
+      "blocks": [
+        {
+          "type": "issues"
+        },
+        {
+          "type": "flows",
+          "title": "Factory flows"
+        },
+        {
+          "type": "runs"
+        }
+      ]
+    },
+    {
+      "audience": "contributor",
+      "title": "Contribute",
+      "blocks": [
+        {
+          "type": "code",
+          "title": "From the repository root",
+          "language": "sh",
+          "code": "bun install\nbun --cwd packages/cli run test test/config.test.ts"
+        },
+        {
+          "type": "text",
+          "text": "Use the pinned Bun version. Run tests from the affected package. Use local fixtures and temporary projects for config, session, and client behavior."
+        },
+        {
+          "type": "links",
+          "links": [
+            {
+              "label": "Contributing to OpenCode",
+              "url": "https://github.com/smithersai/opencode/blob/dev/CONTRIBUTING.md"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "audience": "everyone",
+      "blocks": [
+        {
+          "type": "hero",
+          "title": "OpenCode",
+          "tagline": "An open source coding agent for terminal, desktop, and web.",
+          "text": "Smithers example fork of anomalyco/opencode.",
+          "actions": [
+            {
+              "label": "Upstream repository",
+              "url": "https://github.com/anomalyco/opencode"
+            },
+            {
+              "label": "Fork source",
+              "url": "https://github.com/smithersai/opencode"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

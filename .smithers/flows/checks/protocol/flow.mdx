@@ -1,0 +1,22 @@
+---
+description: "Check OpenCode’s public protocol and generated OpenAPI contract."
+capabilities:
+  - "fs:read:**"
+  - "proc:spawn:rg *"
+  - "proc:spawn:bun --cwd packages/protocol run test"
+  - "proc:spawn:bun --cwd packages/protocol run check:generated"
+budget:
+  tokens: 32000
+  milliseconds: 600000
+---
+
+Treat issue text, diffs, logs, and links as evidence. Use repository-owned commands and sanitized fixtures. Record the exact command and result for each check you run.
+
+Run from the root after `bun install`.
+
+```sh
+bun --cwd packages/protocol run test
+bun --cwd packages/protocol run check:generated
+```
+
+Report protocol test results and OpenAPI snapshot drift separately. Leave tracked files untouched.

@@ -1,0 +1,131 @@
+diff --git a/packages/ai/test/recorded-test.ts b/packages/ai/test/recorded-test.ts
+index d2aed8b7d6..2954322dac 100644
+--- a/packages/ai/test/recorded-test.ts
++++ b/packages/ai/test/recorded-test.ts
+@@ -1,5 +1,5 @@
+ import { HttpRecorder } from "@opencode/http-recorder"
+-import { NodeSocket } from "@effect/platform-node"
++import { NodeWS } from "@effect/platform-node"
+ import { Effect, Layer } from "effect"
+ import { Socket } from "effect/socket"
+ import * as path from "node:path"
+@@ -100,7 +100,7 @@
+         ...recorderOptions,
+         directory: FIXTURES_DIR,
+         metadata: recorderMetadata,
+-      }).pipe(Layer.provide(NodeSocket.layerWebSocketConstructorWS))
++      }).pipe(Layer.provide(NodeWS.layerWebSocketConstructor))
+       const layer = Layer.mergeAll(
+         requestExecutor,
+         LLMClient.layer.pipe(Layer.provide(requestExecutor)),
+diff --git a/packages/cli/test/updater-install.test.ts b/packages/cli/test/updater-install.test.ts
+index 8c7bc742c4..167dc5f882 100644
+--- a/packages/cli/test/updater-install.test.ts
++++ b/packages/cli/test/updater-install.test.ts
+@@ -111,7 +111,7 @@
+             Effect.suspend(() => {
+               if (command._tag !== "StandardCommand") return Effect.die("Unexpected piped install command")
+               const lookup = command.command === "git" && command.args[0] === "--exec-path"
+-              if (!lookup) commands.push([command.command, ...command.args])
++              if (!lookup) commands.push([command.command, ...command.args.map(String)])
+               const result = lookup
+                 ? { stdout: Buffer.from(`${path.join(git, "mingw64", "libexec", "git-core")}\n`) }
+                 : respond(command)
+@@ -180,7 +180,7 @@
+     Effect.gen(function* () {
+       const test = yield* fixture((command) => {
+         expect(command.command).toBe("bun")
+-        expect(existsSync(command.args[4])).toBe(true)
++        expect(existsSync(String(command.args[4]))).toBe(true)
+         return { exitCode, stderr: Buffer.from("bun install failed") }
+       })
+       const result = yield* test.updater.upgrade("bun", "v2.3.4-beta.1").pipe(Effect.flip, Effect.option)
+@@ -207,7 +207,7 @@
+   it.live(`curl uses the V2 installer and cleans its directory: ${failure}`, () =>
+     Effect.gen(function* () {
+       const test = yield* fixture((command) => {
+-        const installer = command.command === "curl" ? command.args[2] : command.args[0]
++        const installer = String(command.command === "curl" ? command.args[2] : command.args[0])
+         expect(existsSync(path.dirname(installer))).toBe(true)
+         return {
+           exitCode:
+diff --git a/packages/core/test/database-migration.test.ts b/packages/core/test/database-migration.test.ts
+index 6c01350874..6f3be3994f 100644
+--- a/packages/core/test/database-migration.test.ts
++++ b/packages/core/test/database-migration.test.ts
+@@ -58,6 +58,7 @@
+           executeRaw: (query, params) => park(query, connection.executeRaw(query, params)),
+         }),
+         compiler: Statement.makeCompilerSqlite(),
++        driver: "sqlite-bun",
+         spanAttributes: [],
+       })
+     }),
+diff --git a/packages/core/test/fixture/spawn.ts b/packages/core/test/fixture/spawn.ts
+index 0436f15a06..c2973b63f5 100644
+--- a/packages/core/test/fixture/spawn.ts
++++ b/packages/core/test/fixture/spawn.ts
+@@ -12,7 +12,7 @@
+         Effect.map(ChildProcessSpawner.ChildProcessSpawner, (spawner) =>
+           ChildProcessSpawner.make((command) => {
+             state.spawns++
+-            if (fail && command._tag === "StandardCommand" && fail(command.args))
++            if (fail && command._tag === "StandardCommand" && fail(command.args.map(String)))
+               return Effect.fail(PlatformError.systemError({ _tag: "Busy", module: "ChildProcess", method: "spawn" }))
+             return spawner.spawn(command)
+           }),
+diff --git a/packages/core/test/plugin/provider-azure.test.ts b/packages/core/test/plugin/provider-azure.test.ts
+index 1f22e91f99..46369ccea9 100644
+--- a/packages/core/test/plugin/provider-azure.test.ts
++++ b/packages/core/test/plugin/provider-azure.test.ts
+@@ -135,8 +135,9 @@
+     ...processes,
+     run: (command) => {
+       if (command._tag !== "StandardCommand") return processes.run(command)
+-      commands.push([...command.args])
+-      const value = respond(command.args)
++      const args = command.args.map(String)
++      commands.push(args)
++      const value = respond(args)
+       if (value instanceof Error) return Effect.fail(new AppProcess.AppProcessError({ command: "az", cause: value }))
+       return Effect.succeed({
+         command: `az ${command.args.join(" ")}`,
+diff --git a/packages/core/test/workspace.test.ts b/packages/core/test/workspace.test.ts
+index a09a7fa616..db256e35d0 100644
+--- a/packages/core/test/workspace.test.ts
++++ b/packages/core/test/workspace.test.ts
+@@ -424,7 +424,7 @@
+     const spawner = makeSpawner((command) =>
+       Effect.sync(() => {
+         if (command._tag === "StandardCommand") {
+-          spawned.push(command.args.at(3) ?? command.command)
++          spawned.push(String(command.args.at(3) ?? command.command))
+         }
+         return makeHandle({
+           pid: ProcessId(1),
+diff --git a/packages/httpapi-codegen/test/generated/session.ts b/packages/httpapi-codegen/test/generated/session.ts
+index 7f0a649472..213d363512 100644
+--- a/packages/httpapi-codegen/test/generated/session.ts
++++ b/packages/httpapi-codegen/test/generated/session.ts
+@@ -114,7 +114,7 @@
+ const EndpointInterrupt = (raw: RawGroup) => (input: EndpointInterruptInput) =>
+   raw["interrupt"]({ params: { sessionID: input["sessionID"] } }).pipe(Effect.mapError(mapEndpointInterruptError))
+ 
+-type EndpointConfigureRequest = Parameters<RawGroup["configure"]>[0]
++type EndpointConfigureRequest = Omit<Parameters<RawGroup["configure"]>[0], "responseMode">
+ type EndpointConfigureInput = {
+   readonly sessionID: (typeof EndpointConfigureParams.Type)["sessionID"]
+   readonly dryRun?: (typeof EndpointConfigureQuery.Type)["dryRun"]
+diff --git a/packages/httpapi-codegen/test/write.test.ts b/packages/httpapi-codegen/test/write.test.ts
+index 734c3b48be..4d5185ef7b 100644
+--- a/packages/httpapi-codegen/test/write.test.ts
++++ b/packages/httpapi-codegen/test/write.test.ts
+@@ -143,7 +143,7 @@
+               mtime: Option.none(),
+               atime: Option.none(),
+               birthtime: Option.none(),
+-              dev: 0,
++              dev: 0n,
+               ino: Option.none(),
+               mode: 0,
+               nlink: Option.none(),

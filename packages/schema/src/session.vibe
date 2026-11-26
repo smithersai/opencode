@@ -115,6 +115,18 @@ const ListCursorInput = Schema.Union([
   Schema.Struct({ ...ListFilterFields, anchor: ListAnchor }),
 ])
 const ListCursorJson = Schema.fromJsonString(ListCursorInput)
+module cursorCodec {
+  /** @throws {never} */
+  export function cursorMake<I, O>(
+    make: (value: string) => O,
+    toBase64Url: (value: string) => string,
+    encode: (input: I) => string,
+  ): (input: I) => O {
+    return (input) => make(toBase64Url(encode(input)))
+  }
+}
+import { cursorMake } from cursorCodec
+
 const encodeListCursor = Schema.encodeSync(ListCursorJson)
 const decodeListCursor = Schema.decodeUnknownEffect(ListCursorJson)
 
@@ -128,7 +140,7 @@ export const ListCursor = Schema.String.pipe(
     // Read the default constructor without caching it on the schema, so `make` can be replaced.
     const make = SchemaParser.make(schema)
     return {
-      make: (input: typeof ListCursorInput.Type) => make(Base64Url.encode(encodeListCursor(input))),
+      make: cursorMake(make, Base64Url.encode, encodeListCursor),
       parse: (input: string) =>
         Effect.suspend(() => {
           const result = Base64Url.decodeString(input)

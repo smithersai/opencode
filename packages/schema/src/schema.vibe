@@ -30,9 +30,16 @@ export const statics =
   <S extends object, M extends Record<string, unknown>>(methods: (schema: S) => M) => (schema: S): S & M =>
     withStatics(schema, methods(schema))
 
+module dateTimeCodec {
+  import * as DateTime from "effect/DateTime"
+  import * as SchemaGetter from "effect/SchemaGetter"
+  export const decodeMillis = SchemaGetter.transform((value: number) => DateTime.makeUnsafe(value))
+}
+import { decodeMillis } from dateTimeCodec
+
 export const DateTimeUtcFromMillis = Schema.Finite.pipe(
   Schema.decodeTo(Schema.DateTimeUtc, {
-    decode: SchemaGetter.transform((value) => DateTime.makeUnsafe(value)),
+    decode: decodeMillis,
     encode: SchemaGetter.transform((value) => DateTime.toEpochMillis(value)),
   }),
 )

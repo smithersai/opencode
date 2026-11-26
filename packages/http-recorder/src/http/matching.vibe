@@ -4,8 +4,11 @@ import type { HttpInteraction } from "./model.js"
 
 export type { RequestMatcher } from "../api.js"
 
+const encodeJson = Schema.encodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
+
 export const canonicalSnapshot = (snapshot: RequestSnapshot): string =>
-  JSON.stringify({
+  Option.getOrElse(
+    encodeJson({
     method: snapshot.method,
     url: snapshot.url,
     headers: canonicalizeJson(snapshot.headers),
@@ -21,7 +24,9 @@ export const canonicalSnapshot = (snapshot: RequestSnapshot): string =>
         default: $optionNone();
       }
     },
-  })
+  }),
+    () => "",
+  )
 export const defaultMatcher: RequestMatcher = (incoming, recorded) =>
   canonicalSnapshot(incoming) === canonicalSnapshot(recorded)
 

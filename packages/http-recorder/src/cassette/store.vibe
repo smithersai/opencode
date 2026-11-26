@@ -106,7 +106,6 @@ const buildCassette = (
   metadata: { ...metadata, name, recordedAt: new Date().toISOString() },
   interactions,
 })
-const formatCassette = (cassette: Cassette) => `${JSON.stringify(encodeCassette(cassette), null, 2)}\n`
 const parseCassette = Schema.decodeUnknownSync(Schema.fromJsonString(CassetteSchema))
 const invalidCassette = (name: string, error: unknown) =>
   new InvalidCassetteError({
@@ -169,7 +168,13 @@ export const fileSystem = (
               const target = yield* pathFor(name)
               yield* fs.makeDirectory(parentDirectory(target), { recursive: true }).pipe(Effect.orDie)
               const temporary = `${target}.${temporarySuffix()}.tmp`
-              yield* fs.writeFileString(temporary, formatCassette(cassette)).pipe(
+              const serialized = yield* Effect.orDie(
+                Effect.try({
+                  try: () => `${JSON.stringify(encodeCassette(cassette), null, 2)}\n`,
+                  catch: (error) => error,
+                }),
+              )
+              yield* fs.writeFileString(temporary, serialized).pipe(
                 Effect.flatMap(() => fs.rename(temporary, target)),
                 Effect.ensuring(fs.remove(temporary, { force: true }).pipe(Effect.catch(() => Effect.void))),
                 Effect.orDie,

@@ -45,12 +45,26 @@
 
 ### Local VibeLang toolchain
 
-This branch uses the verified `0.0.13` release-candidate archives while npm
-publication completes. Put the matching archives listed by the root
-`package.json` in the ignored `.vibelang-toolchain/` directory before running
-`bun install --frozen-lockfile`. The directory and archives are never committed.
-All four VibeLang packages must come from the same release-candidate bundle.
-Once published, replace these local pins with exact npm `0.0.13` versions.
+This branch builds its VibeLang toolchain from a VibeLang checkout until the
+release is on npm. `script/vibelang-local-toolchain.sh` packs the checkout's
+compiler, runtime, unplugin and vite packages into the ignored
+`.vibelang-toolchain/<version>-<commit>/tarballs/` directory that the
+`package.json` pins name. The compiler archive carries the native binary of
+the machine that built it.
+
+```bash
+git clone https://github.com/smithersai/vibelang ../vibelang
+(cd ../vibelang && git checkout <commit named by the pins>)
+(cd ../vibelang/experiments && bun install --frozen-lockfile)
+(cd ../vibelang/packages/runtime && bun install --frozen-lockfile)
+(cd ../vibelang/typescript/tsc && go build -trimpath -o ../built/local/tsc ./cmd/tsc)
+ln -sfn "$PWD/../vibelang/experiments/node_modules/effect" ../vibelang/packages/runtime/node_modules/effect
+../vibelang/typescript/built/local/tsc -p ../vibelang/packages/runtime/tsconfig.json
+sh script/vibelang-local-toolchain.sh ../vibelang <commit named by the pins>
+bun install --frozen-lockfile
+```
+
+Once VibeLang is published, replace these local pins with exact npm versions.
 
 ### Installation
 

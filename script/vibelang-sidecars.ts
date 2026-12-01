@@ -129,6 +129,10 @@ async function generate() {
   for (const name of workspaceOrder(packages)) {
     const config = path.join(packages.get(name)!.directory, "tsconfig.json")
     if (existsSync(config)) await project(config)
+    // A package's typecheck script also checks tsconfig.types.json, whose
+    // programs outside src, such as packages/ai/example, import .vibe modules.
+    const types = path.join(packages.get(name)!.directory, "tsconfig.types.json")
+    if (existsSync(types)) await project(types)
   }
   console.log(`Generated declarations for ${covered.size} VibeLang modules`)
 }

@@ -5,7 +5,13 @@ export interface EndpointInput<Body, Request = LLMRequest> {
   readonly body: Body
 }
 
-export type EndpointPart<Body, Request = LLMRequest> = string | ((input: EndpointInput<Body, Request>) => string)
+/** A path function may throw (`encodeURIComponent` throws URIError); `render` callers run it inside `Effect.try`. */
+export type EndpointPart<Body, Request = LLMRequest> =
+  | string
+  | {
+    /** @throws {unknown} */
+    (input: EndpointInput<Body, Request>): string
+  }
 
 /**
  * Declarative URL construction for one route.

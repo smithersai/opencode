@@ -8,7 +8,7 @@ import { SpeechStream } from "./utils/speech-stream.js"
 
 const route = MediaProtocol.identity({ id: "elevenlabs-speech", name: "ElevenLabs", provider: "elevenlabs" })
 export const DEFAULT_BASE_URL = "https://api.elevenlabs.io"
-export const PATH = "/v1/text-to-speech"
+export { PATH } from endpoint
 
 // ---------------------------------------------------------------------------
 // 1. Public model input
@@ -140,11 +140,6 @@ const fromRequest = effect (request: MediaProtocol.Addressed<Request>) =>
     "ElevenLabsSpeech.fromRequest",
   )
 
-const path = (request: MediaProtocol.Addressed<Request>): string =>
-  `${PATH}/${encodeURIComponent(SpeechStream.voiceID(request.voice) ?? "")}${
-    request.mode === "stream" ? "/stream" : ""
-  }${request.timestamps === true ? "/with-timestamps" : ""}`
-
 // ---------------------------------------------------------------------------
 // 6. Stream parsing
 // ---------------------------------------------------------------------------
@@ -208,7 +203,7 @@ export const protocol = MediaProtocol.stream<Request, SpeechEvent, string | Uint
 
 export const model = (input: MediaRoute.ModelInput): infer _ =>
   SpeechModel.fromRoute<ElevenLabsSpeechOptions, string | Uint8Array, State>(
-    { protocol, baseURL: DEFAULT_BASE_URL, path: ({ request }) => path(request) },
+    { protocol, baseURL: DEFAULT_BASE_URL, path: speechPath },
     input,
   )
 
@@ -216,3 +211,24 @@ export const ElevenLabsSpeech = {
   protocol,
   model,
 } as const
+
+module endpoint {
+  // The voice ID is one path segment: `encodeURIComponent` throws URIError for a lone surrogate.
+  import { SpeechStream } from "./utils/speech-stream.js"
+
+  export const PATH = "/v1/text-to-speech"
+
+  /** @throws {URIError} */
+  export function speechPath({ request }: {
+    readonly request: {
+      readonly voice?: Parameters<typeof SpeechStream.voiceID>[0]
+      readonly mode?: string
+      readonly timestamps?: boolean
+    }
+  }): string {
+    return `${PATH}/${encodeURIComponent(SpeechStream.voiceID(request.voice) ?? "")}${
+      request.mode === "stream" ? "/stream" : ""
+    }${request.timestamps === true ? "/with-timestamps" : ""}`
+  }
+}
+import { speechPath } from endpoint

@@ -116,18 +116,22 @@ const fromRequest = effect (request: Request) =>
           extension === undefined ? "audio" : `audio.${extension}`,
         )
       }
-      MediaInput.appendFields(
-        form,
-        {
-          model_id: request.model.id,
-          // `cloud_storage_url` is deprecated in favor of `source_url`, which accepts any hosted audio or video URL.
-          source_url: url,
-          language_code: request.language,
-          diarize: diarizes(request) ? true : undefined,
-          num_speakers: request.speakers,
-        },
-        { overlay, reserved: RESERVED_FORM_FIELDS, repeatArrays: "key" },
-      )
+      try Effect.orDie(Effect.try({
+        try: () =>
+          MediaInput.appendFields(
+            form,
+            {
+              model_id: request.model.id,
+              // `cloud_storage_url` is deprecated in favor of `source_url`, which accepts any hosted audio or video URL.
+              source_url: url,
+              language_code: request.language,
+              diarize: diarizes(request) ? true : undefined,
+              num_speakers: request.speakers,
+            },
+            { overlay, reserved: RESERVED_FORM_FIELDS, repeatArrays: "key" },
+          ),
+        catch: (e) => e,
+      }))
       return MediaProtocol.multipart(form)
     },
     "ElevenLabsTranscription.fromRequest",

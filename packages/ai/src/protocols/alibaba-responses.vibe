@@ -83,7 +83,7 @@ export const protocol = Protocol.make({
           throw ProviderShared.eventError(
             adapter.id,
             "Alibaba returned an invalid web extraction item",
-            ProviderShared.encodeJson(event),
+            try ProviderShared.encodeJsonOrDie(event),
             cause,
           )
         }

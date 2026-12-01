@@ -1,7 +1,7 @@
 import { MediaInput } from "../protocols/utils/media-input.vibe"
 import { RequestExecutor } from "../route/executor.js"
 import { AIError, InvalidProviderOutputError, InvalidRequestError } from "../schema/index.js"
-import { encodeJson } from "../utils/json.js"
+import { encodeJsonOrDie } from "../utils/json.js"
 
 const OPENAI_BASE_URL = "https://api.openai.com/v1"
 const XAI_BASE_URL = "https://api.x.ai/v1"
@@ -84,7 +84,7 @@ export const connect = effect (input: RealtimeConnectInput) =>
           }
           const form = MediaInput.formData()
           form.append("sdp", input.transport.sdp)
-          form.append("session", encodeJson(session))
+          form.append("session", try encodeJsonOrDie(session))
           const query = input.transport.dcid === undefined ? "" : `?dcid=${input.transport.dcid}`
           const sdp = try post(
             resolved.id,
@@ -172,11 +172,14 @@ const post = <A>(
       HttpClientRequest.post(url).pipe(
         HttpClientRequest.setHeaders(options.headers ?? {}),
         options.authHeader
-          ? HttpClientRequest.setHeader(options.authHeader, Redacted.value(apiKey))
+          ? HttpClientRequest.setHeader(
+            options.authHeader,
+            try Effect.orDie(Effect.try({ try: () => Redacted.value(apiKey), catch: (error) => error })),
+          )
           : HttpClientRequest.bearerToken(apiKey),
         MediaInput.isFormData(body)
           ? HttpClientRequest.bodyFormData(body)
-          : HttpClientRequest.bodyText(encodeJson(body), "application/json"),
+          : HttpClientRequest.bodyText(try encodeJsonOrDie(body), "application/json"),
       ),
     )
     const http = RequestExecutor.responseHttp(res)
@@ -198,12 +201,14 @@ const clientSecret = (
   body: Record<string, unknown>,
 ) =>
   post(route, `${baseURL}/realtime/client_secrets`, apiKey, body, ClientSecretResponse)
-  |> Effect.map(
-    %,
-    (data): RealtimeTransport => ({
+  |> Effect.flatMap(%, effect (data) => {
+    const transport: RealtimeTransport = {
       type: "websocket",
-      url: `${baseURL.replace(/^http/, "ws")}/realtime?model=${encodeURIComponent(model)}`,
+      url: `${baseURL.replace(/^http/, "ws")}/realtime?model=${
+        try Effect.orDie(Effect.try({ try: () => encodeURIComponent(model), catch: (error) => error }))
+      }`,
       token: data.value,
       expiresAt: data.expires_at,
-    }),
-  )
+    }
+    return transport
+  })

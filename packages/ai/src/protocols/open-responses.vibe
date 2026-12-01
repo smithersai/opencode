@@ -483,17 +483,18 @@ const itemID = (providerMetadata: ProviderMetadata | undefined, providerMetadata
   return separator > 0 && separator < metadata.itemId.length - 1 ? metadata.itemId : undefined
 }
 
-const lowerToolCall = (part: ToolCallPart, providerMetadataKey: string): OpenResponsesInputItem => {
+const lowerToolCall = Effect.fnUntraced(function*(part: ToolCallPart, providerMetadataKey: string) {
   const id = itemID(part.providerMetadata, providerMetadataKey)
-  return {
+  const item: OpenResponsesInputItem = {
     type: "function_call",
     ...(id === undefined ? {} : { id }),
     call_id: part.id,
     name: part.name,
     namespace: part.namespace,
-    arguments: ProviderShared.encodeJson(part.input === undefined ? {} : part.input),
+    arguments: yield* ProviderShared.encodeJsonOrDie(part.input === undefined ? {} : part.input),
   }
-}
+  return item
+})
 
 const lowerReasoning = (part: ReasoningPart, providerMetadataKey: string): OpenResponsesReasoningInput | undefined => {
   const metadata = part.providerMetadata?.[providerMetadataKey]
@@ -676,7 +677,7 @@ const lowerMessages = Effect.fnUntraced(function*(
         if (part.type === "tool-call") {
           flushText()
           if (part.providerExecuted === true) continue
-          input.push(lowerToolCall(part, providerMetadataKey))
+          input.push(yield* lowerToolCall(part, providerMetadataKey))
           continue
         }
         if (part.type === "tool-result" && part.providerExecuted === true) {
@@ -1353,7 +1354,7 @@ export const errorDetail = (event: Event) => {
 
 // Prefix the code when both are present (`rate_limit_exceeded: Slow down`) so the failure mode is
 // visible; fall back to the raw frame rather than a generic message when neither decodes.
-export const providerFailure = (event: Event, fallback: string, body = ProviderShared.encodeJson(event)) => {
+export const providerFailure = (event: Event, fallback: string, body: string) => {
   const detail = errorDetail(event)
   const summary = detail.message && detail.code ? `${detail.code}: ${detail.message}` : (detail.message ?? detail.code)
   const message = summary ?? (body === "{}" ? fallback : body)
@@ -1370,6 +1371,11 @@ export const providerFailure = (event: Event, fallback: string, body = ProviderS
     ? new ProviderInternalError({ message, body })
     : classifyProviderFailure({ message, status, rawBody: body })
   return new AIError({ reason })
+}
+
+/** `providerFailure` with the event's encoding as the body; an encoding failure is a defect. */
+const encodedFailure = effect (event: Event, fallback: string) => {
+  throw providerFailure(event, fallback, try ProviderShared.encodeJsonOrDie(event))
 }
 
 // Callers must pass events through `normalize` first. The OpenAPI requires
@@ -1442,8 +1448,8 @@ export const step = (state: ParserState, event: NormalizedEvent) => {
   }
   if (event.type === "response.output_item.done") return onOutputItemDone(state, event.item)
   if (event.type === "response.completed" || event.type === "response.incomplete") return onResponseFinish(state, event)
-  if (event.type === "response.failed") return providerFailure(event, `${state.name} response failed`)
-  if (event.type === "error") return providerFailure(event, `${state.name} stream error`)
+  if (event.type === "response.failed") return encodedFailure(event, `${state.name} response failed`)
+  if (event.type === "error") return encodedFailure(event, `${state.name} stream error`)
   return Effect.succeed<StepResult>([state, NO_EVENTS])
 }
 

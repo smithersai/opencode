@@ -209,7 +209,7 @@ const fromRequest = effect (request: LLMRequest) =>
             continue
           }
           if (message.role === "assistant" && part.type === "tool-call") {
-            const args = ProviderShared.encodeJson(part.input)
+            const args = try ProviderShared.encodeJsonOrDie(part.input)
             calls.push({ id: part.id, type: "function", function: { name: part.name, arguments: args } })
             continue
           }

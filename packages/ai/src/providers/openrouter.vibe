@@ -139,7 +139,7 @@ export const protocol = Protocol.make({
             reasoning_details: reasoningDetails,
           }
         },
-      }) |> Effect.map(%, (body) => bodyOptions(body, request.providerOptions, request.generation?.maxTokens)),
+      }) |> Effect.flatMap(%, (body) => bodyOptions(body, request.providerOptions, request.generation?.maxTokens)),
   },
   stream: OpenAIChat.protocol.stream,
 })
@@ -151,12 +151,12 @@ const fitReasoning = (reasoning: Record<string, unknown>, maxTokens: number | un
     ? { ...reasoning, max_tokens: ProviderShared.fitThinkingBudget(reasoning.max_tokens, maxTokens, 1_024) }
     : reasoning
 
-const bodyOptions = (body: OpenAIChat.OpenAIChatBody, input: unknown, maxTokens: number | undefined) => {
+const bodyOptions = effect function (body: OpenAIChat.OpenAIChatBody, input: unknown, maxTokens: number | undefined) {
   const openrouter = isRecord(input) ? input : {}
   const options = Object.fromEntries(
     Object.entries(openrouter).filter(([key]) => !(key in Options.fields) && key !== "promptCacheKey"),
   )
-  const known = decodeOptions(openrouter)
+  const known = try Effect.orDie(Effect.try({ try: () => decodeOptions(openrouter), catch: (error) => error }))
   const usage = openrouter.usage === undefined || known.usage === true
     ? { include: true }
     : known.usage === false

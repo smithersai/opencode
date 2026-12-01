@@ -691,7 +691,7 @@ const fromRequest = effect (request: LLMRequest) =>
               type: options.outputFormat.type,
               structure: {
                 jsonSchema: {
-                  schema: ProviderShared.encodeJson(options.outputFormat.schema),
+                  schema: try ProviderShared.encodeJsonOrDie(options.outputFormat.schema),
                   name: options.outputFormat.name,
                   description: options.outputFormat.description,
                 },
@@ -919,7 +919,7 @@ const step = effect (state: ParserState, event: BedrockEvent) => {
       throw ProviderShared.eventError(
         ADAPTER,
         `Bedrock Converse stopped with ${event.messageStop.stopReason}`,
-        ProviderShared.encodeJson(event),
+        try ProviderShared.encodeJsonOrDie(event),
       )
     }
     return [
@@ -948,7 +948,7 @@ const step = effect (state: ParserState, event: BedrockEvent) => {
   if (event.exception) {
     const message = event.exception.details.message ?? event.exception.details.originalMessage
       ?? "Bedrock Converse stream error"
-    const body = ProviderShared.encodeJson(event)
+    const body = try ProviderShared.encodeJsonOrDie(event)
     throw new AIError({
       reason: classifyProviderFailure({
         message,

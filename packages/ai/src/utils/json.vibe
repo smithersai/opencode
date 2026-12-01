@@ -1,3 +1,6 @@
 export const Json = Schema.fromJsonString(Schema.Unknown)
 export const decodeJson = Schema.decodeUnknownSync(Json)
 export const encodeJson = Schema.encodeSync(Json)
+/** `encodeJson` as an Effect: an encoding failure is a defect, as a throw inside effect code is. */
+export const encodeJsonOrDie = (input: unknown) =>
+  Effect.orDie(Effect.try({ try: () => encodeJson(input), catch: (error) => error }))

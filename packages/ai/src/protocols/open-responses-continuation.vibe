@@ -57,76 +57,85 @@ const checkpointValue = (checkpoint: ChannelCheckpoint | undefined): CheckpointV
   }
 }
 
-const canonical = (value: unknown): string => {
-  if (value === undefined) return "undefined"
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`
-  if (!ProviderShared.isRecord(value)) return ProviderShared.encodeJson(value)
-  return `{${
-    Object.keys(value)
-      .filter((key) => value[key] !== undefined)
-      .sort()
-      .map((key) => `${ProviderShared.encodeJson(key)}:${canonical(value[key])}`)
-      .join(",")
-  }}`
-}
+module diff {
+  // Request diffing for the continuation: `canonical` encodes JSON and throws SchemaError for a value it cannot encode.
+  import { Option, Schema } from "effect"
+  import * as ProviderShared from "./shared.js"
 
-const json = (value: unknown) => {
-  if (typeof value !== "string") return value
-  return Option.getOrElse(Schema.decodeUnknownOption(ProviderShared.Json)(value), () => value)
-}
+  /** @throws {Schema.SchemaError} */
+  const canonical = (value: unknown): string => {
+    if (value === undefined) return "undefined"
+    if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`
+    if (!ProviderShared.isRecord(value)) return ProviderShared.encodeJson(value)
+    return `{${
+      Object.keys(value)
+        .filter((key) => value[key] !== undefined)
+        .sort()
+        .map((key) => `${ProviderShared.encodeJson(key)}:${canonical(value[key])}`)
+        .join(",")
+    }}`
+  }
 
-const comparable = (value: unknown) => {
-  if (!ProviderShared.isRecord(value)) return value
-  if (value.type === "message" && value.role === "assistant") {
-    return {
-      role: "assistant",
-      // Annotations and logprobs describe the response, not the text replayed in model input.
-      content: Array.isArray(value.content)
-        ? value.content.map((part) =>
-          ProviderShared.isRecord(part) && part.type === "output_text" ? { type: part.type, text: part.text } : part
-        )
-        : value.content,
-      ...(value.phase === undefined ? {} : { phase: value.phase }),
+  const json = (value: unknown) => {
+    if (typeof value !== "string") return value
+    return Option.getOrElse(Schema.decodeUnknownOption(ProviderShared.Json)(value), () => value)
+  }
+
+  const comparable = (value: unknown) => {
+    if (!ProviderShared.isRecord(value)) return value
+    if (value.type === "message" && value.role === "assistant") {
+      return {
+        role: "assistant",
+        // Annotations and logprobs describe the response, not the text replayed in model input.
+        content: Array.isArray(value.content)
+          ? value.content.map((part) =>
+            ProviderShared.isRecord(part) && part.type === "output_text" ? { type: part.type, text: part.text } : part
+          )
+          : value.content,
+        ...(value.phase === undefined ? {} : { phase: value.phase }),
+      }
     }
-  }
-  if (value.type === "function_call") {
-    return {
-      type: value.type,
-      call_id: value.call_id,
-      name: value.name,
-      arguments: json(value.arguments),
+    if (value.type === "function_call") {
+      return {
+        type: value.type,
+        call_id: value.call_id,
+        name: value.name,
+        arguments: json(value.arguments),
+      }
     }
-  }
-  if (value.type === "reasoning") {
-    return {
-      type: value.type,
-      summary: value.summary,
-      encrypted_content: value.encrypted_content,
+    if (value.type === "reasoning") {
+      return {
+        type: value.type,
+        summary: value.summary,
+        encrypted_content: value.encrypted_content,
+      }
     }
+    return value
   }
-  return value
-}
 
-const invariant = (request: Readonly<Record<string, unknown>>) => {
-  const { type: _type, input: _input, previous_response_id: _previousResponseID, ...rest } = request
-  return rest
-}
-
-const incremental = (
-  request: Readonly<Record<string, unknown>>,
-  checkpoint: CheckpointValue,
-): ReadonlyArray<unknown> | undefined => {
-  const input = request.input
-  const previousInput = checkpoint.request.input
-  if (!Array.isArray(input) || !Array.isArray(previousInput)) return undefined
-  if (canonical(invariant(request)) !== canonical(invariant(checkpoint.request))) return undefined
-  const baseline = [...previousInput, ...checkpoint.output]
-  if (input.length <= baseline.length) return undefined
-  if (!baseline.every((item, index) => canonical(comparable(item)) === canonical(comparable(input[index])))) {
-    return undefined
+  const invariant = (request: Readonly<Record<string, unknown>>) => {
+    const { type: _type, input: _input, previous_response_id: _previousResponseID, ...rest } = request
+    return rest
   }
-  return input.slice(baseline.length)
+
+  /** @throws {Schema.SchemaError} */
+  export const incremental = (
+    request: Readonly<Record<string, unknown>>,
+    checkpoint: { readonly request: Readonly<Record<string, unknown>>; readonly output: ReadonlyArray<unknown> },
+  ): ReadonlyArray<unknown> | undefined => {
+    const input = request.input
+    const previousInput = checkpoint.request.input
+    if (!Array.isArray(input) || !Array.isArray(previousInput)) return undefined
+    if (canonical(invariant(request)) !== canonical(invariant(checkpoint.request))) return undefined
+    const baseline = [...previousInput, ...checkpoint.output]
+    if (input.length <= baseline.length) return undefined
+    if (!baseline.every((item, index) => canonical(comparable(item)) === canonical(comparable(input[index])))) {
+      return undefined
+    }
+    return input.slice(baseline.length)
+  }
 }
+import { incremental } from diff
 
 const code = (event: OpenResponses.Event) => OpenResponses.errorDetail(event).code
 
@@ -161,12 +170,18 @@ export const driver = (input: DriverInput): WebSocketChannelDriver => {
       const previous = checkpointValue(checkpoint)
       // Ask the route first: diffing the whole history is wasted when it declines the continuation.
       const fields = previous ? shape(request) : undefined
-      const delta = previous && fields ? incremental(request, previous) : undefined
+      const delta = previous && fields
+        ? try Effect.orDie(Effect.try({ try: () => incremental(request, previous), catch: (error) => error }))
+        : undefined
       if (!previous || !fields || !delta) {
-        return { message: ProviderShared.encodeJson(request), mode: "full" as const }
+        return { message: try ProviderShared.encodeJsonOrDie(request), mode: "full" as const }
       }
       return {
-        message: ProviderShared.encodeJson({ ...fields, input: delta, previous_response_id: previous.responseID }),
+        message: try ProviderShared.encodeJsonOrDie({
+          ...fields,
+          input: delta,
+          previous_response_id: previous.responseID,
+        }),
         mode: "incremental" as const,
       }
     },

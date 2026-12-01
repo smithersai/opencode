@@ -37,7 +37,7 @@ const bodyWithOverlay = effect <Body>(body: Body, request: LLMRequest, encodeBod
   )
   if (record !== undefined) {
     const overlaid = mergeJsonRecords(record, request.http.body) ?? {}
-    return { jsonBody: overlaid, bodyText: ProviderShared.encodeJson(overlaid) }
+    return { jsonBody: overlaid, bodyText: try ProviderShared.encodeJsonOrDie(overlaid) }
   }
   throw try Effect.orDie(
     Effect.try({

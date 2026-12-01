@@ -655,7 +655,7 @@ const step = effect (state: ParserState, event: GeminiEvent | NextRequest) => {
     ] as const
   }
   if (event.error) {
-    const body = ProviderShared.encodeJson(event)
+    const body = try ProviderShared.encodeJsonOrDie(event)
     throw new AIError({
       reason: classifyProviderFailure({
         message: event.error.message || event.error.status || "Gemini provider error",
@@ -677,7 +677,7 @@ const step = effect (state: ParserState, event: GeminiEvent | NextRequest) => {
       reason: new InvalidProviderOutputError({
         route: state.route,
         message: `Gemini stopped with ${candidate.finishReason}`,
-        body: ProviderShared.encodeJson(event),
+        body: try ProviderShared.encodeJsonOrDie(event),
         classification: "incomplete-stream",
       }),
     })
@@ -686,7 +686,7 @@ const step = effect (state: ParserState, event: GeminiEvent | NextRequest) => {
     throw ProviderShared.eventError(
       state.route,
       `Gemini stopped with ${candidate.finishReason}`,
-      ProviderShared.encodeJson(event),
+      try ProviderShared.encodeJsonOrDie(event),
     )
   }
   if (!candidate?.content) return [nextState, []] as const
@@ -715,7 +715,11 @@ const step = effect (state: ParserState, event: GeminiEvent | NextRequest) => {
     }
     const decoded = decodeGeminiContentPart(input)
     if (Option.isNone(decoded)) {
-      throw ProviderShared.eventError(ADAPTER, `Invalid ${state.route} stream event`, ProviderShared.encodeJson(event))
+      throw ProviderShared.eventError(
+        ADAPTER,
+        `Invalid ${state.route} stream event`,
+        try ProviderShared.encodeJsonOrDie(event),
+      )
     }
     const part = decoded.value
     const signature = "thoughtSignature" in part && part.thoughtSignature ? part.thoughtSignature : undefined

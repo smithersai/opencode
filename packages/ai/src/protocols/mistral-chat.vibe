@@ -244,11 +244,14 @@ const lowerUser = effect (message: LLMRequest["messages"][number]) => {
   return { role: "user" as const, content }
 }
 
-const lowerToolCall = (part: ToolCallPart, normalizeID: (id: string) => string): MistralAssistantToolCall => ({
-  id: normalizeID(part.id),
-  type: "function",
-  function: { name: part.name, arguments: ProviderShared.encodeJson(part.input) },
-})
+const lowerToolCall = effect (part: ToolCallPart, normalizeID: (id: string) => string) => {
+  const call: MistralAssistantToolCall = {
+    id: normalizeID(part.id),
+    type: "function",
+    function: { name: part.name, arguments: try ProviderShared.encodeJsonOrDie(part.input) },
+  }
+  return call
+}
 
 const lowerAssistant = effect (
   message: LLMRequest["messages"][number],
@@ -275,7 +278,7 @@ const lowerAssistant = effect (
       continue
     }
     if (part.type === "tool-call") {
-      toolCalls.push(lowerToolCall(part, normalizeID))
+      toolCalls.push(try lowerToolCall(part, normalizeID))
       continue
     }
     throw ProviderShared.unsupportedContent("Mistral Chat", "assistant", ["text", "reasoning", "tool-call"])
@@ -593,10 +596,10 @@ const normalizeStreamToolID = (state: ParserState, source: string) => {
   }
 }
 
-const toolText = (tool: MistralToolDelta) => {
+const toolText = effect (tool: MistralToolDelta) => {
   const value = tool.function?.arguments
   if (typeof value === "string") return value
-  return value === null || value === undefined ? "" : ProviderShared.encodeJson(value)
+  return value === null || value === undefined ? "" : try ProviderShared.encodeJsonOrDie(value)
 }
 
 const appendTools = effect (
@@ -633,7 +636,7 @@ const appendTools = effect (
       : normalizeStreamToolID(state, source)
     state = normalized.state
     const name = existing?.name ?? pending?.name ?? (delta.function?.name?.trim() || undefined)
-    const text = `${pending?.input ?? ""}${toolText(delta)}`
+    const text = `${pending?.input ?? ""}${try toolText(delta)}`
     if (!name) {
       state = {
         ...state,
@@ -748,7 +751,7 @@ const step = effect (
   },
 ) => {
   if (event.error) {
-    const body = ProviderShared.encodeJson(event)
+    const body = try ProviderShared.encodeJsonOrDie(event)
     throw new AIError({
       reason: classifyProviderFailure({
         message: event.error.message,
@@ -764,7 +767,7 @@ const step = effect (
       throw ProviderShared.eventError(
         ADAPTER,
         "Mistral Chat received content after the finish reason",
-        ProviderShared.encodeJson(event),
+        try ProviderShared.encodeJsonOrDie(event),
       )
     }
     return [{ ...state, usage }, events] as const
@@ -781,7 +784,7 @@ const step = effect (
   if (finishReason.normalized === "error") {
     const details = {
       message: `Mistral Chat stopped with ${finishReason.raw}`,
-      body: ProviderShared.encodeJson(event),
+      body: try ProviderShared.encodeJsonOrDie(event),
     }
     throw new AIError({
       reason: finishReason.raw === "network_error"
@@ -794,7 +797,7 @@ const step = effect (
     throw ProviderShared.eventError(
       ADAPTER,
       "Mistral Chat tool call delta is missing a name",
-      ProviderShared.encodeJson(event),
+      try ProviderShared.encodeJsonOrDie(event),
     )
   }
   const finished = !incomplete && Object.keys(withTools.tools).length > 0

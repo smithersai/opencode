@@ -53,7 +53,7 @@ const PROVIDERS: ReadonlyArray<Provider> = [
       HttpClientRequest.get("https://api.anthropic.com/v1/models").pipe(
         HttpClientRequest.setHeaders({
           "anthropic-version": "2023-06-01",
-          "x-api-key": Redacted.value(Redacted.make(env.ANTHROPIC_API_KEY)),
+          "x-api-key": revealFresh(env.ANTHROPIC_API_KEY),
         }),
         executeRequest,
       ),
@@ -65,11 +65,13 @@ const PROVIDERS: ReadonlyArray<Provider> = [
     note: "Native Gemini recorded tests",
     vars: [{ name: "GOOGLE_GENERATIVE_AI_API_KEY" }],
     validate: (env) =>
-      HttpClientRequest.get(
-        `https://generativelanguage.googleapis.com/v1beta/models?key=${
-          encodeURIComponent(env.GOOGLE_GENERATIVE_AI_API_KEY)
-        }`,
-      ).pipe(executeRequest),
+      effect {
+        const key = try Effect.orDie(
+          Effect.try({ try: () => encodeURIComponent(env.GOOGLE_GENERATIVE_AI_API_KEY), catch: (error) => error }),
+        )
+        return try HttpClientRequest.get(`https://generativelanguage.googleapis.com/v1beta/models?key=${key}`)
+          .pipe(executeRequest)
+      },
   },
   {
     id: "bedrock",
@@ -127,7 +129,7 @@ const PROVIDERS: ReadonlyArray<Provider> = [
         const response = try http.execute(
           HttpClientRequest.get(
             "https://queue.fal.run/fal-ai/veo3.1/requests/00000000-0000-0000-0000-000000000000/status",
-          ).pipe(HttpClientRequest.setHeaders({ authorization: `Key ${Redacted.value(Redacted.make(env.FAL_KEY))}` })),
+          ).pipe(HttpClientRequest.setHeaders({ authorization: `Key ${revealFresh(env.FAL_KEY)}` })),
         )
         if (response.status === 404) return undefined
         return try responseError(response)
@@ -141,7 +143,7 @@ const PROVIDERS: ReadonlyArray<Provider> = [
     vars: [{ name: "BFL_API_KEY" }],
     validate: (env) =>
       HttpClientRequest.get("https://api.bfl.ai/v1/credits").pipe(
-        HttpClientRequest.setHeader("x-key", Redacted.value(Redacted.make(env.BFL_API_KEY))),
+        HttpClientRequest.setHeader("x-key", revealFresh(env.BFL_API_KEY)),
         executeRequest,
       ),
   },
@@ -180,7 +182,7 @@ const PROVIDERS: ReadonlyArray<Provider> = [
     vars: [{ name: "ELEVENLABS_API_KEY" }],
     validate: (env) =>
       HttpClientRequest.get("https://api.elevenlabs.io/v1/models").pipe(
-        HttpClientRequest.setHeader("xi-api-key", Redacted.value(Redacted.make(env.ELEVENLABS_API_KEY))),
+        HttpClientRequest.setHeader("xi-api-key", revealFresh(env.ELEVENLABS_API_KEY)),
         executeRequest,
       ),
   },
@@ -203,7 +205,7 @@ const PROVIDERS: ReadonlyArray<Provider> = [
     vars: [{ name: "DEEPGRAM_API_KEY" }],
     validate: (env) =>
       HttpClientRequest.get("https://api.deepgram.com/v1/projects").pipe(
-        HttpClientRequest.setHeader("authorization", `Token ${Redacted.value(Redacted.make(env.DEEPGRAM_API_KEY))}`),
+        HttpClientRequest.setHeader("authorization", `Token ${revealFresh(env.DEEPGRAM_API_KEY)}`),
         executeRequest,
       ),
   },
@@ -215,7 +217,7 @@ const PROVIDERS: ReadonlyArray<Provider> = [
     vars: [{ name: "ASSEMBLYAI_API_KEY" }],
     validate: (env) =>
       HttpClientRequest.get("https://api.assemblyai.com/v2/transcript?limit=1").pipe(
-        HttpClientRequest.setHeader("authorization", Redacted.value(Redacted.make(env.ASSEMBLYAI_API_KEY))),
+        HttpClientRequest.setHeader("authorization", revealFresh(env.ASSEMBLYAI_API_KEY)),
         executeRequest,
       ),
   },
@@ -235,16 +237,18 @@ const PROVIDERS: ReadonlyArray<Provider> = [
       { name: "CLOUDFLARE_API_TOKEN", label: "Cloudflare AI Gateway token" },
     ],
     validate: (env) =>
-      validateChat({
-        url: `${
-          CloudflareAIGateway.baseURL({
-            accountId: env.CLOUDFLARE_ACCOUNT_ID,
-          })
-        }/chat/completions`,
-        token: Redacted.make(envValue(env, CloudflareAIGateway.authEnvVars)),
-        tokenHeader: "cf-aig-authorization",
-        model: "workers-ai/@cf/meta/llama-3.1-8b-instruct",
-      }),
+      effect {
+        const baseURL = try Effect.orDie(Effect.try({
+          try: () => CloudflareAIGateway.baseURL({ accountId: env.CLOUDFLARE_ACCOUNT_ID }),
+          catch: (error) => error,
+        }))
+        return try validateChat({
+          url: `${baseURL}/chat/completions`,
+          token: Redacted.make(envValue(env, CloudflareAIGateway.authEnvVars)),
+          tokenHeader: "cf-aig-authorization",
+          model: "workers-ai/@cf/meta/llama-3.1-8b-instruct",
+        })
+      },
   },
   {
     id: "cloudflare-workers-ai",
@@ -291,7 +295,7 @@ const PROVIDERS: ReadonlyArray<Provider> = [
     vars: [{ name: "MINIMAX_API_KEY" }],
     validate: (env) =>
       HttpClientRequest.get("https://api.minimax.io/anthropic/v1/models").pipe(
-        HttpClientRequest.setHeader("x-api-key", Redacted.value(Redacted.make(env.MINIMAX_API_KEY))),
+        HttpClientRequest.setHeader("x-api-key", revealFresh(env.MINIMAX_API_KEY)),
         executeRequest,
       ),
   },
@@ -414,8 +418,6 @@ const parseEnv = fn("RecordingEnv.parseEnv")(effect (contents: string) => {
   )
 })
 
-const quote = (value: string) => JSON.stringify(value)
-
 const status = (name: string, fileEnv: Env) => {
   if (fileEnv[name]) return "file"
   if (environmentValue(name)) return "shell"
@@ -497,10 +499,13 @@ const executeRequest = fn("RecordingEnv.executeRequest")(effect (
 })
 
 const validateBearer = (url: string, token: Redacted.Redacted<string>, headers: Record<string, string> = {}) =>
-  HttpClientRequest.get(url).pipe(
-    HttpClientRequest.setHeaders({ ...headers, authorization: `Bearer ${Redacted.value(token)}` }),
-    executeRequest,
-  )
+  effect {
+    const value = try Effect.orDie(Effect.try({ try: () => Redacted.value(token), catch: (error) => error }))
+    return try HttpClientRequest.get(url).pipe(
+      HttpClientRequest.setHeaders({ ...headers, authorization: `Bearer ${value}` }),
+      executeRequest,
+    )
+  }
 
 const validateChat = (input: {
   readonly url: string
@@ -726,3 +731,20 @@ module platform {
     }),
   }
 }
+
+module plain {
+  // Reads that cannot throw for their arguments: a Redacted made here is registered until wiped, and
+  // JSON.stringify throws only for BigInt or cyclic values, never for a string.
+  import { Redacted } from "effect"
+
+  /** @throws {never} */
+  export function revealFresh(value: string) {
+    return Redacted.value(Redacted.make(value))
+  }
+
+  /** @throws {never} */
+  export function quote(value: string) {
+    return JSON.stringify(value)
+  }
+}
+import { quote, revealFresh } from plain

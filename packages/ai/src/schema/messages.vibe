@@ -12,7 +12,6 @@ import {
   ProviderOptions,
   ReasoningEffort,
 } from "./options.js"
-import { ProviderID } from "./ids.js"
 import { Media } from "../media.js"
 import { Json } from "../utils/json.js"
 
@@ -188,31 +187,42 @@ export const ReasoningPart = Schema.Struct({
 }).annotate({ identifier: "LLM.Content.Reasoning" })
 export type ReasoningPart = Schema.Schema.Type<typeof ReasoningPart>
 
-/** A provider-generated context checkpoint, distinct from visible assistant text. */
-type CompactionContent =
-  | { readonly encrypted: string; readonly text?: never }
-  | { readonly text: string | null; readonly encrypted?: never }
+module compaction {
+  // `make` decodes input its signature already constrains to a valid part: a typed call never fails the refinement.
+  import { Schema } from "effect"
+  import { ProviderID } from "./ids.js"
 
-const compactionPartSchema = Schema.Struct({
-  type: Schema.Literal("compaction"),
-  provider: ProviderID,
-  id: Schema.optional(Schema.String),
-  encrypted: Schema.optional(Schema.String),
-  /** Null means the provider failed to produce a summary; prior history must be retained. */
-  text: Schema.optional(Schema.NullOr(Schema.String)),
-})
-  .pipe(
-    Schema.refine(
-      (part): part is typeof part & CompactionContent => (part.encrypted !== undefined) !== (part.text !== undefined),
-      { message: "Compaction requires either encrypted content or a summary" },
-    ),
-  )
-  .annotate({ identifier: "LLM.Content.Compaction" })
+  /** A provider-generated context checkpoint, distinct from visible assistant text. */
+  export type CompactionContent =
+    | { readonly encrypted: string; readonly text?: never }
+    | { readonly text: string | null; readonly encrypted?: never }
+
+  export const compactionPartSchema = Schema.Struct({
+    type: Schema.Literal("compaction"),
+    provider: ProviderID,
+    id: Schema.optional(Schema.String),
+    encrypted: Schema.optional(Schema.String),
+    /** Null means the provider failed to produce a summary; prior history must be retained. */
+    text: Schema.optional(Schema.NullOr(Schema.String)),
+  })
+    .pipe(
+      Schema.refine(
+        (part): part is typeof part & CompactionContent => (part.encrypted !== undefined) !== (part.text !== undefined),
+        { message: "Compaction requires either encrypted content or a summary" },
+      ),
+    )
+    .annotate({ identifier: "LLM.Content.Compaction" })
+
+  /** @throws {never} */
+  export const make = (
+    input: Omit<typeof compactionPartSchema.Type, "type" | "encrypted" | "text"> & CompactionContent,
+  ): typeof compactionPartSchema.Type =>
+    Schema.decodeUnknownSync(compactionPartSchema)({ type: "compaction", ...input })
+}
+import { compactionPartSchema, make as makeCompactionPart } from compaction
+
 export type CompactionPart = typeof compactionPartSchema.Type
-export const CompactionPart = withStatics(compactionPartSchema, {
-  make: (input: Omit<CompactionPart, "type" | "encrypted" | "text"> & CompactionContent): CompactionPart =>
-    Schema.decodeUnknownSync(compactionPartSchema)({ type: "compaction", ...input }),
-})
+export const CompactionPart = withStatics(compactionPartSchema, { make: makeCompactionPart })
 
 /** Reasoning effort changed here, from `previous` to `effort`; `undefined` is the model default. */
 export const EffortPart = Schema.Struct({

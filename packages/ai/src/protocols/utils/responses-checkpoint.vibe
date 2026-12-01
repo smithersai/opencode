@@ -212,7 +212,11 @@ export const make =
               }
               if (event.type === "response.created") return [{ ...state, responseID: event.response?.id }, []] as const
               if (event.type === "error" || event.type === "response.failed") {
-                throw OpenResponses.providerFailure(event, "Compaction request failed")
+                throw OpenResponses.providerFailure(
+                  event,
+                  "Compaction request failed",
+                  try ProviderShared.encodeJsonOrDie(event),
+                )
               }
               if (event.type === "response.incomplete") {
                 throw ProviderShared.eventError(source.id, "Compaction response was incomplete")

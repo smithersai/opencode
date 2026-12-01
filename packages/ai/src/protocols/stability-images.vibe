@@ -93,7 +93,10 @@ const form = effect (
 ) => {
   if ((source?.length ?? 0) > 1) throw identity.unsupported("media.images", `${identity.name} takes one source image`)
   const body = MediaInput.formData()
-  MediaInput.appendFields(body, fields, { overlay: native, reserved: RESERVED_FORM_FIELDS })
+  try Effect.orDie(Effect.try({
+    try: () => MediaInput.appendFields(body, fields, { overlay: native, reserved: RESERVED_FORM_FIELDS }),
+    catch: (e) => e,
+  }))
   const image = source?.[0]
   if (image !== undefined) {
     body.append("image", MediaInput.blob(try MediaInput.inlineBytes(identity.id, image), image.mediaType), "image")

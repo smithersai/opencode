@@ -367,17 +367,20 @@ const lowerToolChoice = (toolChoice: NonNullable<LLMRequest["toolChoice"]>) =>
     tool: (name) => ({ type: "function" as const, function: { name } }),
   })
 
-const lowerToolCall = (
+const lowerToolCall = Effect.fnUntraced(function*(
   part: ToolCallPart,
   options: LoweringOptions & { readonly providerMetadataKey: string },
-): OpenAIChatAssistantToolCall => ({
-  id: options.toolCallID?.(part.id) ?? part.id,
-  type: "function",
-  function: {
-    name: part.name,
-    arguments: ProviderShared.encodeJson(part.input === undefined ? {} : part.input),
-  },
-  extra_content: decodeExtraContent(part.providerMetadata?.[options.providerMetadataKey]?.extraContent),
+) {
+  const call: OpenAIChatAssistantToolCall = {
+    id: options.toolCallID?.(part.id) ?? part.id,
+    type: "function",
+    function: {
+      name: part.name,
+      arguments: yield* ProviderShared.encodeJsonOrDie(part.input === undefined ? {} : part.input),
+    },
+    extra_content: decodeExtraContent(part.providerMetadata?.[options.providerMetadataKey]?.extraContent),
+  }
+  return call
 })
 
 const lowerMedia = Effect.fnUntraced(function*(part: MediaPart) {
@@ -478,7 +481,7 @@ const lowerAssistantMessage = Effect.fnUntraced(function*(
       continue
     }
     if (part.type === "tool-call") {
-      toolCalls.push(lowerToolCall(part, options))
+      toolCalls.push(yield* lowerToolCall(part, options))
       continue
     }
   }
@@ -886,14 +889,14 @@ const mapFinishReason = Effect.fnUntraced(function*(event: OpenAIChatEvent, reas
       return yield* new AIError({
         reason: new UnknownProviderError({
           message: "Provider reported an error (finish_reason: error)",
-          body: ProviderShared.encodeJson(event),
+          body: (yield* ProviderShared.encodeJsonOrDie(event)),
         }),
       })
     case "network_error":
       return yield* new AIError({
         reason: new ProviderInternalError({
           message: "Provider reported a network error (finish_reason: network_error)",
-          body: ProviderShared.encodeJson(event),
+          body: (yield* ProviderShared.encodeJsonOrDie(event)),
         }),
       })
     case "stop":
@@ -1062,7 +1065,7 @@ const reasoningMetadata = (
 const step = (state: ParserState, event: OpenAIChatEvent) =>
   Effect.gen(function*() {
     if (event.error) {
-      const body = ProviderShared.encodeJson(event)
+      const body = (yield* ProviderShared.encodeJsonOrDie(event))
       return yield* new AIError({
         reason: classifyProviderFailure({
           message: event.error.message,
@@ -1104,7 +1107,7 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
       return yield* ProviderShared.eventError(
         ADAPTER,
         "OpenAI Chat received content after the finish reason",
-        ProviderShared.encodeJson(event),
+        (yield* ProviderShared.encodeJsonOrDie(event)),
       )
     }
 
@@ -1181,7 +1184,7 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
             ...result.reason,
             message: result.message,
             cause: result.reason.cause,
-            body: ProviderShared.encodeJson(event),
+            body: (yield* ProviderShared.encodeJsonOrDie(event)),
           }),
         })
       }
@@ -1200,7 +1203,7 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
       return yield* ProviderShared.eventError(
         ADAPTER,
         "OpenAI Chat tool call delta is missing id or name",
-        ProviderShared.encodeJson(event),
+        (yield* ProviderShared.encodeJsonOrDie(event)),
       )
     }
 

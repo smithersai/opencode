@@ -95,13 +95,13 @@ export class Generation<Response> {
   }
 
   /** Poll until the generation reaches a terminal status, then fetch the result. Fails with a `Timeout` reason on deadline. */
-  await(options?: AwaitOptions): Response!AIError {
-    const timeout = Duration.fromInputUnsafe(options?.poll?.timeout ?? DEFAULT_POLL_TIMEOUT)
+  effect await(options?: AwaitOptions): Response!AIError {
+    const timeout = try pollTimeout(options)
     const settled = this.terminal ? Effect.succeed(this) : this.poll(options?.poll)
-    return settled
+    return try (settled
       // Non-completed terminal states also go through `result` so the route can surface its provider failure body.
       |> Effect.flatMap(%, (generation) => generation.result())
-      |> Effect.timeoutOrElse(%, { duration: timeout, orElse: () => timeoutError(this.id, timeout) })
+      |> Effect.timeoutOrElse(%, { duration: timeout, orElse: () => timeoutError(this.id, timeout) }))
   }
 
   cancel(): void!AIError {
@@ -116,10 +116,10 @@ export class Generation<Response> {
    */
   events(options?: AwaitOptions): Stream.Stream<Event, AIError> {
     if (this.terminal) return Stream.make(this.event())
-    const timeout = Duration.fromInputUnsafe(options?.poll?.timeout ?? DEFAULT_POLL_TIMEOUT)
     return Stream.unwrap(
-      Clock.currentTimeMillis
-        |> Effect.map(%, (start) => {
+      pollTimeout(options)
+        |> Effect.flatMap(%, (timeout) => Clock.currentTimeMillis |> Effect.map(%, (start) => ({ timeout, start })))
+        |> Effect.map(%, ({ timeout, start }) => {
           const deadline = start + Duration.toMillis(timeout)
           const refresh = within(this.refresh(), this.id, timeout, deadline)
           const schedule = this.schedule(options?.poll).pipe(
@@ -157,10 +157,10 @@ export const resultEvents = <Response, A>(
   expand: (response: Response) => ReadonlyArray<A>,
   options?: AwaitOptions,
 ): Stream.Stream<Observation | A, AIError> => {
-  const timeout = Duration.fromInputUnsafe(options?.poll?.timeout ?? DEFAULT_POLL_TIMEOUT)
   return Stream.unwrap(
-    Clock.currentTimeMillis
-      |> Effect.map(%, (start) =>
+    pollTimeout(options)
+      |> Effect.flatMap(%, (timeout) => Clock.currentTimeMillis |> Effect.map(%, (start) => ({ timeout, start })))
+      |> Effect.map(%, ({ timeout, start }) =>
         generation.events(options).pipe(
           Stream.filter((event): event is Observation => event.type !== "generation-finished"),
           Stream.concat(
@@ -187,6 +187,12 @@ const within = <A>(effect: A!AIError, id: string, timeout: Duration.Duration, de
           duration: Duration.millis(deadline - now),
           orElse: () => Effect.fail(timeoutError(id, timeout)),
         })))
+
+const pollTimeout = (options: AwaitOptions | undefined) =>
+  Effect.orDie(Effect.try({
+    try: () => Duration.fromInputUnsafe(options?.poll?.timeout ?? DEFAULT_POLL_TIMEOUT),
+    catch: (error) => error,
+  }))
 
 const timeoutError = (id: string, timeout: Duration.Duration) =>
   new AIError({

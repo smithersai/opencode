@@ -3,7 +3,13 @@ import { eventError, parseToolInput, type ToolAccumulator } from "../shared.js"
 import { parse } from "./partial-json.js"
 
 type StreamKey = string | number
-const parsePartialInput = Option.liftThrowable(parse)
+const parsePartialInput = (raw: string): Option.Option<unknown> => {
+  try {
+    return Option.some(parse(raw))
+  } catch {
+    return Option.none()
+  }
+}
 
 /**
  * One pending streamed tool call. Providers emit the tool identity and JSON

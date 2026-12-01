@@ -230,11 +230,15 @@ const fromRequest = effect (request: MediaProtocol.Addressed<Request>) =>
       // Owned bytes go through multipart edits; remote URLs and file IDs use the JSON edits body instead.
       if (images.length > 0 && images.every(isInline) && (mask === undefined || isInline(mask))) {
         const form = MediaInput.formData()
-        MediaInput.appendFields(
-          form,
-          { model: request.model.id, prompt: request.prompt },
-          { overlay: fields, reserved: RESERVED_FORM_FIELDS },
-        )
+        try Effect.orDie(Effect.try({
+          try: () =>
+            MediaInput.appendFields(
+              form,
+              { model: request.model.id, prompt: request.prompt },
+              { overlay: fields, reserved: RESERVED_FORM_FIELDS },
+            ),
+          catch: (e) => e,
+        }))
         const uploads = try Effect.forEach(images, (image) => MediaInput.inlineBytes(route.id, image))
         uploads.forEach((data, index) =>
           form.append("image[]", MediaInput.blob(data, images[index].mediaType), `image-${index}`)

@@ -114,8 +114,8 @@ export const lower = effect (part: MediaPart, documentNames: Set<string>) => {
     return part.filename !== undefined && part.filename !== name
       ? [
         {
-          text: `Attached file ${ProviderShared.encodeJson(part.filename)} has document label ${
-            ProviderShared.encodeJson(name)
+          text: `Attached file ${try ProviderShared.encodeJsonOrDie(part.filename)} has document label ${
+            try ProviderShared.encodeJsonOrDie(name)
           }.`,
         },
         block,

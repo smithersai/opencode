@@ -15,7 +15,7 @@ import {
 } from "../schema/index.js"
 import { Media } from "../media.js"
 import { classifyProviderFailure, providerErrorMessage } from "../provider-error.js"
-import { encodeJson } from "../utils/json.js"
+import { encodeJsonOrDie } from "../utils/json.js"
 import { JsonObject, knownString, lenient, optionalNull, ProviderShared } from "./shared.js"
 import { Lifecycle } from "./utils/lifecycle.js"
 import { MediaInput } from "./utils/media-input.js"
@@ -417,24 +417,32 @@ const onStart = Effect.fnUntraced(function*(
         return yield* ProviderShared.eventError(
           ADAPTER,
           `Unsupported Interactions output: ${part.type}`,
-          encodeJson(step),
+          yield* encodeJsonOrDie(step),
         )
       }
       if (part.text) lifecycle = Lifecycle.textDelta(lifecycle, events, id, part.text)
     }
   } else if (step.type === "function_call") {
     if (!step.id || !step.name) {
-      return yield* ProviderShared.eventError(ADAPTER, "Interactions function call lacks id or name", encodeJson(step))
+      return yield* ProviderShared.eventError(
+        ADAPTER,
+        "Interactions function call lacks id or name",
+        yield* encodeJsonOrDie(step),
+      )
     }
     tools = ToolStream.start(tools, index, {
       id: step.id,
       name: step.name,
       providerMetadata: metadata(state, step),
-      input: step.arguments && Object.keys(step.arguments).length ? encodeJson(step.arguments) : "",
+      input: step.arguments && Object.keys(step.arguments).length ? (yield* encodeJsonOrDie(step.arguments)) : "",
     })
     events.push(LLMEvent.toolInputStart({ id: step.id, name: step.name, providerMetadata: metadata(state, step) }))
   } else {
-    return yield* ProviderShared.eventError(ADAPTER, `Unsupported Interactions step: ${step.type}`, encodeJson(step))
+    return yield* ProviderShared.eventError(
+      ADAPTER,
+      `Unsupported Interactions step: ${step.type}`,
+      yield* encodeJsonOrDie(step),
+    )
   }
   return [{ ...state, lifecycle, tools, steps: { ...state.steps, [index]: step } }, events] satisfies StepResult
 })
@@ -446,7 +454,11 @@ const onDelta = Effect.fnUntraced(function*(
 ) {
   const step = state.steps[index]
   if (!step) {
-    return yield* ProviderShared.eventError(ADAPTER, "Interactions delta without step.start", encodeJson(delta))
+    return yield* ProviderShared.eventError(
+      ADAPTER,
+      "Interactions delta without step.start",
+      yield* encodeJsonOrDie(delta),
+    )
   }
   const events: LLMEvent[] = []
   if (delta.type === "text" && step.type === "model_output") {
@@ -487,7 +499,7 @@ const onDelta = Effect.fnUntraced(function*(
   return yield* ProviderShared.eventError(
     ADAPTER,
     `Unsupported Interactions delta: ${delta.type === "unknown" ? delta.rawType : delta.type}`,
-    encodeJson(delta),
+    yield* encodeJsonOrDie(delta),
   )
 })
 
@@ -526,9 +538,9 @@ const step = Effect.fnUntraced(function*(state: ParserState, event: Event) {
     case "error":
       return yield* new AIError({
         reason: classifyProviderFailure({
-          message: providerErrorMessage(encodeJson(event)) ?? "Google Interactions stream error",
+          message: providerErrorMessage(yield* encodeJsonOrDie(event)) ?? "Google Interactions stream error",
           data: event.error,
-          rawBody: encodeJson(event),
+          rawBody: yield* encodeJsonOrDie(event),
         }),
       })
     case "interaction.completed": {
@@ -540,7 +552,7 @@ const step = Effect.fnUntraced(function*(state: ParserState, event: Event) {
             message: messages.length > 0 ? messages.join("\n") : `Google Interactions ${interaction.status}`,
             // The first coded error decides the classification; every message stays visible.
             data: interaction.errors?.find((error) => error.code) ?? interaction,
-            rawBody: encodeJson(event),
+            rawBody: yield* encodeJsonOrDie(event),
           }),
         })
       }
@@ -548,7 +560,7 @@ const step = Effect.fnUntraced(function*(state: ParserState, event: Event) {
         return yield* ProviderShared.eventError(
           ADAPTER,
           `Unexpected terminal Interactions status: ${interaction.status}`,
-          encodeJson(event),
+          yield* encodeJsonOrDie(event),
         )
       }
       const pending = yield* ToolStream.finishAll(ADAPTER, state.tools)

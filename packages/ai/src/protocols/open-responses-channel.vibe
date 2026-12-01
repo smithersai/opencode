@@ -48,7 +48,10 @@ const message = (body: unknown) =>
     }
     const { stream: _stream, stream_options: _streamOptions, background: _background, ...request } = body
     const decoded = yield* decodeMessage({ ...request, type: "response.create" })
-    return { request: decoded, message: encodeMessage(decoded) }
+    return {
+      request: decoded,
+      message: yield* Effect.orDie(Effect.try({ try: () => encodeMessage(decoded), catch: (error) => error })),
+    }
   })
 
 const driver = (options: Options, body: string): OpenResponsesContinuation.BaseDriver => {

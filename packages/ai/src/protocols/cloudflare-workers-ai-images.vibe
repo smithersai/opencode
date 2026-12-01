@@ -76,7 +76,10 @@ const fromRequest = effect (request: Request) =>
         return MediaProtocol.json(mergeJsonRecords({ ...fields, image_b64: image?.base64 }, native) ?? {})
       }
       const body = MediaInput.formData()
-      MediaInput.appendFields(body, fields, { overlay: native, reserved: RESERVED_FORM_FIELDS })
+      try Effect.orDie(Effect.try({
+        try: () => MediaInput.appendFields(body, fields, { overlay: native, reserved: RESERVED_FORM_FIELDS }),
+        catch: (e) => e,
+      }))
       try Effect.forEach(images, (image, index) =>
         MediaInput.inlineBytes(route.id, image)
         |> Effect.map(

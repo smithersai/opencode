@@ -228,7 +228,10 @@ const fromRequest = effect (request: LLMRequest) =>
         catch: (e) => e,
       })))(request.providerOptions?.contextManagement)
       const options = OpenResponsesOptions.resolve(request)
-      const reasoning = Schema.decodeUnknownSync(ReasoningOptions)(request.providerOptions ?? {})
+      const reasoning = try Effect.orDie(Effect.try({
+        try: () => Schema.decodeUnknownSync(ReasoningOptions)(request.providerOptions ?? {}),
+        catch: (e) => e,
+      }))
       const updates = try Effect.orDie(
         Effect.try({ try: () => resolveEffortUpdates(request, options.reasoningEffort), catch: (e) => e }),
       )

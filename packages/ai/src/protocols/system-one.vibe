@@ -12,7 +12,7 @@ import { DecisionRoute } from "../route/decision.js"
 import { Endpoint } from "../route/endpoint.js"
 import { MediaProtocol } from "../route/media-protocol.js"
 import { AIError, UnsupportedOperationError, mergeJsonRecords } from "../schema/index.js"
-import { encodeJson } from "../utils/json.js"
+import { encodeJsonOrDie } from "../utils/json.js"
 import { JsonObject, ProviderShared } from "./shared.js"
 
 export const DEFAULT_PATH = "/systemone"
@@ -139,7 +139,9 @@ const placeMedia = effect (request: DecisionRequestFor, mediaInput: MediaInput) 
             content: try Effect.forEach(parts, (part) =>
               part.type === "media"
                 ? stateItem(part, unsupported)
-                : Effect.succeed({ type: "text", text: part.type === "text" ? part.text : encodeJson(part.value) })),
+                : part.type === "text"
+                ? Effect.succeed({ type: "text", text: part.text })
+                : (encodeJsonOrDie(part.value) |> Effect.map(%, (text) => ({ type: "text", text })))),
           },
         ],
       },

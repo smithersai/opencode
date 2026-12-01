@@ -1,5 +1,20 @@
 import type { MediaProtocol } from "../../route/media-protocol.js"
 
+module decimal {
+  // `toFixed` throws RangeError only for a digit count outside 0..100; these pass a literal count in range.
+
+  /** @throws {never} */
+  export function fixed2(value: number) {
+    return value.toFixed(2)
+  }
+
+  /** @throws {never} */
+  export function fixed6(value: number) {
+    return value.toFixed(6)
+  }
+}
+import { fixed2, fixed6 } from decimal
+
 export interface Size {
   readonly width: number
   readonly height: number
@@ -48,7 +63,7 @@ export const fit = (shape: Shape, limits: Limits): Size => {
   const snap = (edge: number) =>
     Math.max(
       limits.multiple,
-      round(Number(((edge * scaled * Math.min(1, down)) / limits.multiple).toFixed(6))) * limits.multiple,
+      round(Number(fixed6((edge * scaled * Math.min(1, down)) / limits.multiple))) * limits.multiple,
     )
   return { width: snap(width), height: snap(height) }
 }
@@ -108,7 +123,7 @@ const describe = (size: Size) => {
   const divisor = gcd(size.width, size.height)
   const width = size.width / divisor
   const height = size.height / divisor
-  const ratio = width <= 32 && height <= 32 ? `${width}:${height}` : `${(size.width / size.height).toFixed(2)}:1`
+  const ratio = width <= 32 && height <= 32 ? `${width}:${height}` : `${fixed2(size.width / size.height)}:1`
   return `${size.width}x${size.height} (${ratio})`
 }
 

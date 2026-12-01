@@ -81,7 +81,7 @@ const consumeFrames = (route: string) => effect (state: FrameBufferState, input:
 
     // A decode failure stays the defect it was before conversion.
     const payload = try Effect.orDie(Effect.try({ try: () => utf8.decode(decoded.body), catch: (cause) => cause }))
-    const body = ProviderShared.encodeJson({ headers: decoded.headers, body: payload })
+    const body = try ProviderShared.encodeJsonOrDie({ headers: decoded.headers, body: payload })
     const messageType = decoded.headers[":message-type"]?.value
     if (messageType === "error") {
       const code = decoded.headers[":error-code"]?.value

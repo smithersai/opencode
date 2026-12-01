@@ -137,7 +137,7 @@ const HOSTED_TOOLS = {
         throw ProviderShared.eventError(
           ADAPTER,
           "Meta returned an invalid image item",
-          ProviderShared.encodeJson(raw),
+          try ProviderShared.encodeJsonOrDie(raw),
           cause,
         )
       }
@@ -146,14 +146,14 @@ const HOSTED_TOOLS = {
         throw ProviderShared.eventError(
           ADAPTER,
           "Meta returned an image without data",
-          ProviderShared.encodeJson(raw),
+          try ProviderShared.encodeJsonOrDie(raw),
         )
       }
       const data = Effect.fromResult(Base64.decode(item.result)) catch effect (cause) => {
         throw ProviderShared.eventError(
           ADAPTER,
           "Meta returned invalid image base64",
-          ProviderShared.encodeJson(raw),
+          try ProviderShared.encodeJsonOrDie(raw),
           cause,
         )
       }
@@ -253,7 +253,7 @@ const onEvent = effect (
     throw ProviderShared.eventError(
       ADAPTER,
       "Meta returned invalid message annotations",
-      ProviderShared.encodeJson(event),
+      try ProviderShared.encodeJsonOrDie(event),
       cause,
     )
   }

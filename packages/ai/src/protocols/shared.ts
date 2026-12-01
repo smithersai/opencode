@@ -19,9 +19,9 @@ import {
   type ToolEntry,
   type ToolResultPart,
 } from "../schema/index.js"
-import { Json, decodeJson, encodeJson } from "../utils/json.vibe"
+import { Json, decodeJson, encodeJson, encodeJsonOrDie } from "../utils/json.vibe"
 import { isRecord } from "../utils/record.js"
-export { Json, decodeJson, encodeJson, isRecord }
+export { Json, decodeJson, encodeJson, encodeJsonOrDie, isRecord }
 
 const isJson = Schema.is(Schema.Json)
 export const JsonObject = Schema.Record(Schema.String, Schema.Unknown)

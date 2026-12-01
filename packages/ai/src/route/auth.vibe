@@ -76,13 +76,17 @@ const auth = (apply: Definition["apply"]): Definition => {
 
 const fromCredential = (source: Credential, render: (secret: string) => Headers.Input) =>
   auth((input) =>
-    source.load |> Effect.map(%, (secret) => Headers.setAll(input.headers, render(Redacted.value(secret))))
+    source.load |> Effect.flatMap(%, effect (secret) => Headers.setAll(input.headers, render(try reveal(secret))))
   )
 
-const secretEffect = (secret: string | Redacted.Redacted, source: string) => {
+/** `Redacted.value` as an Effect: a throw from it is a defect, as it is inside effect code. */
+const reveal = <A>(secret: Redacted.Redacted<A>) =>
+  Effect.orDie(Effect.try({ try: () => Redacted.value(secret), catch: (error) => error }))
+
+const secretEffect = effect function (secret: string | Redacted.Redacted, source: string) {
   const redacted = typeof secret === "string" ? Redacted.make(secret) : secret
-  if (Redacted.value(redacted) === "") return Effect.fail(new MissingCredentialError(source))
-  return Effect.succeed(redacted)
+  if ((try reveal(redacted)) === "") throw new MissingCredentialError(source)
+  return redacted
 }
 
 const credentialFromSecret = (secret: Secret, source: string) => {
@@ -105,7 +109,7 @@ export const config = (name: string) =>
   credential(
     effect {
       const secret = try Config.option(Config.Redacted(name))
-      if (Option.isSome(secret) && Redacted.value(secret.value) !== "") return secret.value
+      if (Option.isSome(secret) && (try reveal(secret.value)) !== "") return secret.value
       throw new MissingCredentialError(name, `${name} is not set`)
     },
   )

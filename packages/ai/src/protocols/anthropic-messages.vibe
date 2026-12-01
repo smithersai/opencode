@@ -1266,9 +1266,18 @@ const onMessageStart = (state: ParserState, event: AnthropicEvent): StepResult =
   return [usage ? { ...state, usage: mergeUsage(state.usage, usage, state.providerMetadataKey) } : state, NO_EVENTS]
 }
 
+/** A started tool call's input as JSON text; an empty-object input stays absent. Encoding failure is a defect. */
+const toolStartInput = (block: AnthropicStreamBlock) =>
+  (block.type === "tool_use" || block.type === "server_tool_use")
+    && block.input !== undefined
+    && (!ProviderShared.isRecord(block.input) || Object.keys(block.input).length > 0)
+    ? ProviderShared.encodeJsonOrDie(block.input)
+    : Effect.succeed(undefined)
+
 const onContentBlockStart = (
   state: ParserState,
   event: AnthropicEvent & { readonly content_block: AnthropicStreamBlock },
+  toolInput: string | undefined,
 ): StepResult => {
   const block = event.content_block
 
@@ -1283,10 +1292,7 @@ const onContentBlockStart = (
         tools: ToolStream.start(state.tools, event.index, {
           id: block.id,
           name: block.name ?? "",
-          input:
-            block.input !== undefined && (!ProviderShared.isRecord(block.input) || Object.keys(block.input).length > 0)
-              ? ProviderShared.encodeJson(block.input)
-              : undefined,
+          input: toolInput,
           providerExecuted: block.type === "server_tool_use",
         }),
       },
@@ -1534,14 +1540,12 @@ const providerErrorMessage = (event: AnthropicEvent): string => {
   return message || type || "Anthropic Messages stream error"
 }
 
-const onError = (event: AnthropicEvent) => {
+const onError = effect (event: AnthropicEvent) => {
   const message = providerErrorMessage(event)
-  const body = ProviderShared.encodeJson(event)
-  return Effect.fail(
-    new AIError({
-      reason: classifyProviderFailure({ message, rawBody: body }),
-    }),
-  )
+  const body = try ProviderShared.encodeJsonOrDie(event)
+  throw new AIError({
+    reason: classifyProviderFailure({ message, rawBody: body }),
+  })
 }
 
 const STREAM_BLOCK_TYPES = new Set([
@@ -1560,14 +1564,13 @@ const STREAM_DELTA_TYPES = new Set([
   "input_json_delta",
 ])
 
-const invalidStreamEvent = (event: AnthropicEvent) =>
-  Effect.fail(
-    ProviderShared.eventError(
-      ADAPTER,
-      "Invalid anthropic/anthropic-messages stream event",
-      ProviderShared.encodeJson(event),
-    ),
+const invalidStreamEvent = effect (event: AnthropicEvent) => {
+  throw ProviderShared.eventError(
+    ADAPTER,
+    "Invalid anthropic/anthropic-messages stream event",
+    try ProviderShared.encodeJsonOrDie(event),
   )
+}
 
 const step = (state: ParserState, event: AnthropicEvent) => {
   if (!SSE_EVENTS.has(event.type)) return Effect.succeed<StepResult>([state, NO_EVENTS])
@@ -1612,7 +1615,8 @@ const step = (state: ParserState, event: AnthropicEvent) => {
         return Effect.fail(ProviderShared.eventError(ADAPTER, `Anthropic tool_use missing id at index ${event.index}`))
       }
     }
-    return Effect.succeed(onContentBlockStart(state, { ...event, content_block: block }))
+    return toolStartInput(block)
+      |> Effect.map(%, (toolInput) => onContentBlockStart(state, { ...event, content_block: block }, toolInput))
   }
   if (event.type === "content_block_delta") {
     if (!ProviderShared.isRecord(event.delta)) return invalidStreamEvent(event)

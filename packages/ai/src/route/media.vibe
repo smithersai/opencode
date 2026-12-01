@@ -17,7 +17,7 @@ import {
   mergeProviderOptions,
   type ProviderOptions,
 } from "../schema/index.js"
-import { encodeJson } from "../utils/json.js"
+import { encodeJsonOrDie } from "../utils/json.js"
 import { sanitizeSurrogates } from "../utils/sanitize.js"
 
 export type Execute = Interface["execute"]
@@ -190,6 +190,8 @@ export const queued = <Request extends MediaRequest, Response, Token>(
   const decodeToken = Schema.decodeUnknownEffect(protocol.token)
   // A protocol producing a token its own codec rejects is a programmer defect, not a provider error.
   const encodeToken = Schema.encodeSync(protocol.token)
+  const encodeTokenOrDie = (token: Token) =>
+    Effect.orDie(Effect.try({ try: () => encodeToken(token), catch: (error) => error }))
 
   const generationRoute = (token: Token, http: HttpOptions | undefined, execute: Execute) => {
     const materialize = (asset: Media.Asset) =>
@@ -230,7 +232,7 @@ export const queued = <Request extends MediaRequest, Response, Token>(
         )
         const started = try protocol.start.decode(submitted.response, submitted.context)
         const route = generationRoute(started.token, submitted.context.request.http, execute)
-        return new Generation(route, encodeToken(started.token), started.snapshot)
+        return new Generation(route, try encodeTokenOrDie(started.token), started.snapshot)
       },
       "MediaRoute.start",
     )
@@ -251,7 +253,7 @@ export const queued = <Request extends MediaRequest, Response, Token>(
           })
         }
         const route = generationRoute(token, transport.http(model), execute)
-        return new Generation(route, encodeToken(token), try route.status)
+        return new Generation(route, try encodeTokenOrDie(token), try route.status)
       },
       "MediaRoute.resume",
     )
@@ -339,7 +341,7 @@ const makeTransport = <Request extends MediaRequest>(
   ) =>
     try withSpan(
       effect {
-        const encoded = encode(call.body, call.headers)
+        const encoded = try encode(call.body, call.headers)
         const url = call.url.toString()
         const headers = try authorize({
           request: call.request,
@@ -426,10 +428,10 @@ const withQuery = (url: URL, query: MediaProtocol.Query | undefined) => {
   return url
 }
 
-const encode = (body: MediaProtocol.Body | undefined, headers: Headers.Headers) => {
+const encode = effect function (body: MediaProtocol.Body | undefined, headers: Headers.Headers) {
   if (body === undefined) return { text: "", headers, apply: (request: HttpClientRequest.HttpClientRequest) => request }
   if (body.type === "json") {
-    const text = encodeJson(body.value)
+    const text = try encodeJsonOrDie(body.value)
     return { text, headers, apply: HttpClientRequest.bodyText(text, "application/json") }
   }
   if (body.type === "binary") {

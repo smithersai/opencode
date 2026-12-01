@@ -180,7 +180,7 @@ function MessageTimelineView(
   const virtualized = createTimelineVirtualizer({
     active: () => props.active !== false,
     sessionKey: () => `${server.key}/${props.data.sessionID()}`,
-    presentationKey: () => JSON.stringify(props.data.timelineDetail()),
+    presentationKey: () => detailKey(props.data.timelineDetail()),
     projection,
     showHeader,
     pinned,
@@ -692,3 +692,16 @@ module platform {
     return requestAnimationFrame(callback)
   }
 }
+
+module presentation {
+  // Timeline detail settings hold only placement and detail string literals: `JSON.stringify` throws only for BigInt
+  // or cyclic values, so it cannot throw here.
+
+  /** @throws {never} */
+  export function detailKey(
+    detail: { readonly [group: string]: { readonly placement: string; readonly details?: string } },
+  ) {
+    return JSON.stringify(detail)
+  }
+}
+import { detailKey } from presentation

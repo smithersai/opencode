@@ -63,16 +63,20 @@ export const importLegacyStores = effect (
           .map((file) => file.name),
       )
 
-      const rows = candidates
-        .filter((file) => !isDraft(file.name) || kept.has(file.name))
-        .flatMap((file) =>
-          Object.entries(file.entries).map(([key, value]) => ({
-            name: file.name,
-            key,
-            value: typeof value === "string" ? value : JSON.stringify(value),
-            updated_at: file.modified,
-          }))
-        )
+      const rows = try Effect.orDie(Effect.try({
+        try: () =>
+          candidates
+            .filter((file) => !isDraft(file.name) || kept.has(file.name))
+            .flatMap((file) =>
+              Object.entries(file.entries).map(([key, value]) => ({
+                name: file.name,
+                key,
+                value: typeof value === "string" ? value : JSON.stringify(value),
+                updated_at: file.modified,
+              }))
+            ),
+        catch: (error) => error,
+      }))
 
       // Existing rows win: a file left behind by an interrupted import must not overwrite newer state.
       if (rows.length > 0) {

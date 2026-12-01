@@ -1,33 +1,40 @@
 import { titleNumber } from "./title.ts"
 
-// Same recovery rules as the host's persistence schema helpers, so stored terminals decode as before.
-function fallback<S extends Schema.ConstraintCodec<unknown, unknown>>(schema: S, value: () => S["Type"]) {
-  const defaulted = Schema.withDecodingDefaultType<S>(Effect.sync(value))(schema)
-
-  return Schema.catchDecoding<typeof defaulted>(effect () => Option.some(value()))(defaulted)
-}
-
 function optional<S extends Schema.ConstraintCodec<unknown, unknown>>(schema: S) {
   const field = Schema.optional(schema)
 
   return Schema.catchDecoding<typeof field>(() => Effect.succeed(Option.none()))(field)
 }
 
-// Recover individual entries rather than discarding the whole collection.
-function array<S extends Schema.ConstraintCodec<unknown, unknown>>(schema: S) {
-  const decode = Schema.decodeUnknownOption(schema)
-  const encode = Schema.encodeSync(schema)
+module recovery {
+  // The array encoder throws `Schema.SchemaError` for an entry its schema cannot encode, as it always did.
+  // A schema-level `effect () =>` is written as `Effect.sync` here: module bodies are TypeScript.
+  import { Effect, Option, Schema, SchemaGetter } from "effect"
 
-  return fallback(
-    Schema.Array(Schema.Unknown).pipe(
-      Schema.decodeTo(Schema.Array(Schema.toType(schema)), {
-        decode: SchemaGetter.transform((items) => items.flatMap((item) => Option.toArray(decode(item)))),
-        encode: SchemaGetter.transform((items) => items.map((item) => encode(item))),
-      }),
-    ),
-    () => [],
-  )
+  // Same recovery rules as the host's persistence schema helpers, so stored terminals decode as before.
+  export function fallback<S extends Schema.ConstraintCodec<unknown, unknown>>(schema: S, value: () => S["Type"]) {
+    const defaulted = Schema.withDecodingDefaultType<S>(Effect.sync(value))(schema)
+
+    return Schema.catchDecoding<typeof defaulted>(() => Effect.sync(() => Option.some(value())))(defaulted)
+  }
+
+  // Recover individual entries rather than discarding the whole collection.
+  export function array<S extends Schema.ConstraintCodec<unknown, unknown>>(schema: S) {
+    const decode = Schema.decodeUnknownOption(schema)
+    const encode = Schema.encodeSync(schema)
+
+    return fallback(
+      Schema.Array(Schema.Unknown).pipe(
+        Schema.decodeTo(Schema.Array(Schema.toType(schema)), {
+          decode: SchemaGetter.transform((items) => items.flatMap((item) => Option.toArray(decode(item)))),
+          encode: SchemaGetter.transform((items) => items.map((item) => encode(item))),
+        }),
+      ),
+      () => [],
+    )
+  }
 }
+import { array, fallback } from recovery
 
 const PTY = Schema.Struct({
   id: Schema.NonEmptyString,

@@ -166,7 +166,11 @@ export const createSshController = effect (input: { version: string; development
         const exitCode = try tunnel.exitCode
         try Fiber.join(stderr)
 
-        throw new SshFailure("connection", (try Ref.get(detail)) || JSON.stringify({ exitCode }))
+        throw new SshFailure(
+          "connection",
+          (try Ref.get(detail))
+            || (try Effect.orDie(Effect.try({ try: () => JSON.stringify({ exitCode }), catch: (error) => error }))),
+        )
       }
 
       try (waitReady(http, () => items.get(config.id)?.stage === "authentication")

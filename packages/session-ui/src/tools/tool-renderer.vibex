@@ -18,7 +18,7 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { createResizeObserver } from "@solid-primitives/resize-observer"
-import { Effect, Option, Schema } from "effect"
+import { Option, Schema } from "effect"
 import { createTwoFilesPatch, diffLines } from "diff"
 import { Dynamic } from "solid-js/web"
 import { type SessionSummary, useData } from "../context"
@@ -119,51 +119,67 @@ function ShellSubmessage(props: { text: string; animate?: boolean }) {
 // Tool input and metadata are open records shared by every tool. Each field decodes on its own,
 // so a malformed value drops only that field. Plugin tools are untyped at runtime, so a record that
 // is not an object reads as empty instead of failing the render.
-function optional<S extends Schema.ConstraintCodec<unknown, unknown>>(schema: S) {
-  const field = Schema.optional(schema)
+module toolRecords {
+  // Each decoder ends in a whole-record `catchDecoding` that succeeds with `{}`, so no input makes it throw.
+  import { Effect, Option, Schema } from "effect"
 
-  return Schema.catchDecoding<typeof field>(() => Effect.succeed(Option.none()))(field)
+  function optional<S extends Schema.ConstraintCodec<unknown, unknown>>(schema: S) {
+    const field = Schema.optional(schema)
+
+    return Schema.catchDecoding<typeof field>(() => Effect.succeed(Option.none()))(field)
+  }
+
+  const decodeToolInput = Schema.decodeUnknownSync(
+    Schema.Struct({
+      path: optional(Schema.String),
+      pattern: optional(Schema.String),
+      include: optional(Schema.String),
+      offset: optional(Schema.Number),
+      limit: optional(Schema.Number),
+      url: optional(Schema.String),
+      query: optional(Schema.String),
+      agent: optional(Schema.String),
+      description: optional(Schema.String),
+      command: optional(Schema.String),
+      code: optional(Schema.String),
+      oldString: optional(Schema.String),
+      newString: optional(Schema.String),
+      content: optional(Schema.String),
+      id: optional(Schema.String),
+      name: optional(Schema.String),
+      questions: optional(Schema.Array(Schema.Unknown)),
+    }).pipe(Schema.catchDecoding(() => Effect.succeed(Option.some({})))),
+  )
+
+  /** @throws {never} */
+  export function toolInput(input: unknown) {
+    return decodeToolInput(input)
+  }
+
+  const decodeToolMetadata = Schema.decodeUnknownSync(
+    Schema.Struct({
+      name: optional(Schema.String),
+      provider: optional(Schema.String),
+      sessionID: optional(Schema.String),
+      command: optional(Schema.String),
+      shellID: optional(Schema.String),
+      status: optional(Schema.String),
+      background: optional(Schema.Boolean),
+      count: optional(Schema.Finite),
+      matches: optional(Schema.Finite),
+      files: optional(Schema.Array(Schema.Unknown)),
+      loaded: optional(Schema.Array(Schema.Unknown)),
+      answers: optional(Schema.Array(Schema.Unknown)),
+      diagnostics: optional(Schema.Record(Schema.String, Schema.Array(Schema.Unknown))),
+    }).pipe(Schema.catchDecoding(() => Effect.succeed(Option.some({})))),
+  )
+
+  /** @throws {never} */
+  export function toolMetadata(metadata: unknown) {
+    return decodeToolMetadata(metadata)
+  }
 }
-
-const toolInput = Schema.decodeUnknownSync(
-  Schema.Struct({
-    path: optional(Schema.String),
-    pattern: optional(Schema.String),
-    include: optional(Schema.String),
-    offset: optional(Schema.Number),
-    limit: optional(Schema.Number),
-    url: optional(Schema.String),
-    query: optional(Schema.String),
-    agent: optional(Schema.String),
-    description: optional(Schema.String),
-    command: optional(Schema.String),
-    code: optional(Schema.String),
-    oldString: optional(Schema.String),
-    newString: optional(Schema.String),
-    content: optional(Schema.String),
-    id: optional(Schema.String),
-    name: optional(Schema.String),
-    questions: optional(Schema.Array(Schema.Unknown)),
-  }).pipe(Schema.catchDecoding(() => Effect.succeed(Option.some({})))),
-)
-
-const toolMetadata = Schema.decodeUnknownSync(
-  Schema.Struct({
-    name: optional(Schema.String),
-    provider: optional(Schema.String),
-    sessionID: optional(Schema.String),
-    command: optional(Schema.String),
-    shellID: optional(Schema.String),
-    status: optional(Schema.String),
-    background: optional(Schema.Boolean),
-    count: optional(Schema.Finite),
-    matches: optional(Schema.Finite),
-    files: optional(Schema.Array(Schema.Unknown)),
-    loaded: optional(Schema.Array(Schema.Unknown)),
-    answers: optional(Schema.Array(Schema.Unknown)),
-    diagnostics: optional(Schema.Record(Schema.String, Schema.Array(Schema.Unknown))),
-  }).pipe(Schema.catchDecoding(() => Effect.succeed(Option.some({})))),
-)
+import { toolInput, toolMetadata } from toolRecords
 
 type ToolInput = ReturnType<typeof toolInput>
 
@@ -2237,7 +2253,7 @@ function ExecuteCallRow(props: { call?: ExecuteToolCall; error?: string }) {
               {([key, value]) => (
                 <div data-slot="execute-tool-call-input-entry">
                   <dt>{key}:</dt>
-                  <dd>{Option.getOrElse(decodeString(value), () => JSON.stringify(value, null, 2))}</dd>
+                  <dd><InputValue value={value} /></dd>
                 </div>
               )}
             </For>
@@ -2732,6 +2748,21 @@ ToolRegistry.register({
     )
   },
 })
+
+module inputValue {
+  // A Code Mode call input value that is not a string, shown as indented JSON. `JSON.stringify` throws
+  // TypeError for a BigInt or a cyclic value, which reaches the render as it did before.
+
+  import { Option, Schema } from "effect"
+
+  const decodeString = Schema.decodeUnknownOption(Schema.String)
+
+  /** @throws {TypeError} */
+  export function InputValue(props: { value: unknown }) {
+    return Option.getOrElse(decodeString(props.value), () => JSON.stringify(props.value, null, 2))
+  }
+}
+import { InputValue } from inputValue
 
 module platform {
   // Browser host access for tool-renderer.vibex.

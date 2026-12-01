@@ -146,7 +146,10 @@ export const bootstrap = Effect.fn("Ssh.bootstrap")(function* (input: {
             return yield* Effect.fail(
               new SshFailure(
                 response.status === 404 ? "unpublished" : "install",
-                JSON.stringify({ version, target, url, status: response.status }),
+                yield* Effect.orDie(Effect.try({
+                  try: () => JSON.stringify({ version, target, url, status: response.status }),
+                  catch: (error) => error,
+                })),
               ),
             )
           const archive = new Uint8Array(yield* response.arrayBuffer.pipe(Effect.mapError(SshFailure.from)))

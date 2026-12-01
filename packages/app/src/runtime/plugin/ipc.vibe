@@ -1,193 +1,196 @@
-import { batch } from "solid-js"
-import * as $platform from platform
-import { createStore, reconcile } from "solid-js/store"
-import type { Ipc, IpcCallOptions, IpcClient, IpcSpec } from "@opencode/plugin/gui"
-import type { Bridge } from "@opencode/plugin/gui/host"
+module ipc {
+  // Bridge messages decode synchronously with each Ipc's codec, which throws `Schema.SchemaError` for a value that
+  // does not match: to the bridge for pushed state and events, and as a rejection for subscribe replies and calls.
+  import { batch } from "solid-js"
+  import { createStore, reconcile } from "solid-js/store"
+  import { Schema } from "effect"
+  import type { Ipc, IpcCallOptions, IpcClient, IpcSpec } from "@opencode/plugin/gui"
+  import type { Bridge } from "@opencode/plugin/gui/host"
 
-type Codec = NonNullable<IpcSpec["state"]>
+  type Codec = NonNullable<IpcSpec["state"]>
 
-/** A value an Ipc's codec decodes to; each Ipc's `IpcClient` gives it that Ipc's own type. */
-type Decoded = Codec["Type"]
+  /** A value an Ipc's codec decodes to; each Ipc's `IpcClient` gives it that Ipc's own type. */
+  type Decoded = Codec["Type"]
 
-/** A value as it crosses the bridge, encoded by an Ipc's codec. */
-type Encoded = Codec["Encoded"]
+  /** A value as it crosses the bridge, encoded by an Ipc's codec. */
+  type Encoded = Codec["Encoded"]
 
-type IpcState = {
-  available: Record<string, boolean | undefined>
-  values: Record<string, Decoded>
-  // Counts each time an Ipc becomes available, so users can tell a returning provider from the one they had.
-  generations: Record<string, number | undefined>
-}
-
-/** Renderer-side clients for the Ipcs that plugins provide in the main process. */
-export function createIpcClients(bridge: Bridge | undefined) {
-  const [state, setState] = createStore<IpcState>({ available: {}, values: {}, generations: {} })
-
-  const setAvailable = (id: string, available: boolean) => {
-    if (available && !state.available[id]) setState("generations", id, (value = 0) => value + 1)
-
-    setState("available", id, available)
+  type IpcState = {
+    available: Record<string, boolean | undefined>
+    values: Record<string, Decoded>
+    // Counts each time an Ipc becomes available, so users can tell a returning provider from the one they had.
+    generations: Record<string, number | undefined>
   }
 
-  const specs = new Map<string, IpcSpec>()
-  const clients = new Map<string, IpcClient<IpcSpec>>()
-  const listeners = new Map<string, Set<(name: string, data: Decoded) => void>>()
-  const subscribed = new Set<string>()
-  // How many availability and state events reached each Ipc. Events are newer than any snapshot, so a
-  // subscribe reply only fills in what no event changed while it was in flight.
-  const changes = new Map<string, { available: number; state: number }>()
+  /** Renderer-side clients for the Ipcs that plugins provide in the main process. */
+  export function createIpcClients(bridge: Bridge | undefined) {
+    const [state, setState] = createStore<IpcState>({ available: {}, values: {}, generations: {} })
 
-  const changesOf = (id: string) => {
-    const existing = changes.get(id)
+    const setAvailable = (id: string, available: boolean) => {
+      if (available && !state.available[id]) setState("generations", id, (value = 0) => value + 1)
 
-    if (existing) return existing
-
-    const created = { available: 0, state: 0 }
-
-    changes.set(id, created)
-
-    return created
-  }
-
-  const decodeState = (id: string, value: Encoded): Decoded => {
-    const schema = specs.get(id)?.state
-
-    return schema ? Schema.decodeUnknownSync(schema)(value) : value
-  }
-
-  const stop = bridge?.on((message) => {
-    if (message.type === "state") {
-      if (!specs.has(message.ipc)) return
-
-      changesOf(message.ipc).state++
-      setState("values", message.ipc, reconcile(decodeState(message.ipc, message.state)))
-
-      return
+      setState("available", id, available)
     }
 
-    if (message.type === "available") {
-      const changed = changesOf(message.ipc)
+    const specs = new Map<string, IpcSpec>()
+    const clients = new Map<string, IpcClient<IpcSpec>>()
+    const listeners = new Map<string, Set<(name: string, data: Decoded) => void>>()
+    const subscribed = new Set<string>()
+    // How many availability and state events reached each Ipc. Events are newer than any snapshot, so a
+    // subscribe reply only fills in what no event changed while it was in flight.
+    const changes = new Map<string, { available: number; state: number }>()
 
-      changed.available++
+    const changesOf = (id: string) => {
+      const existing = changes.get(id)
 
-      // Going away clears the state too.
-      if (!message.available) changed.state++
+      if (existing) return existing
 
-      batch(() => {
-        setAvailable(message.ipc, message.available)
+      const created = { available: 0, state: 0 }
 
-        if (!message.available) setState("values", message.ipc, undefined)
-      })
+      changes.set(id, created)
 
-      return
+      return created
     }
 
-    if (message.type !== "event") return
+    /** @throws {Schema.SchemaError} When a value does not match the Ipc's state codec. */
+    const decodeState = (id: string, value: Encoded): Decoded => {
+      const schema = specs.get(id)?.state
 
-    const schema = specs.get(message.ipc)?.events?.[message.name]
-    const data = schema ? Schema.decodeUnknownSync(schema)(message.data) : message.data
+      return schema ? Schema.decodeUnknownSync(schema)(value) : value
+    }
 
-    listeners.get(message.ipc)?.forEach((listener) => listener(message.name, data))
-  })
+    // A state or event the Ipc's codec rejects throws to the bridge, as does any listener.
+    const stop = bridge?.on((message) => {
+      if (message.type === "state") {
+        if (!specs.has(message.ipc)) return
 
-  const subscribe = (connected: Bridge, token: Ipc) => {
-    if (subscribed.has(token.id)) return
+        changesOf(message.ipc).state++
+        setState("values", message.ipc, reconcile(decodeState(message.ipc, message.state)))
 
-    subscribed.add(token.id)
-    specs.set(token.id, token.spec)
+        return
+      }
 
-    const before = { ...changesOf(token.id) }
+      if (message.type === "available") {
+        const changed = changesOf(message.ipc)
 
-    void connected
-      .subscribe(token.id)
-      .then((result) => {
-        const after = changesOf(token.id)
+        changed.available++
+
+        // Going away clears the state too.
+        if (!message.available) changed.state++
 
         batch(() => {
-          if (after.available === before.available) setAvailable(token.id, result.available)
+          setAvailable(message.ipc, message.available)
 
-          if (after.state === before.state && result.state !== undefined) {
-            setState("values", token.id, decodeState(token.id, result.state))
-          }
+          if (!message.available) setState("values", message.ipc, undefined)
         })
-      })
-      .catch((cause: unknown) => $platform.error(`[plugin] ${token.id}`, cause))
-  }
 
-  const create = (connected: Bridge, token: Ipc): IpcClient<IpcSpec> => {
-    const methods = Object.fromEntries(
-      Object.entries(token.spec.methods).map(([name, method]) => {
-        const call = async (input: Decoded, options?: IpcCallOptions) => {
-          const encoded = method.input ? Schema.encodeUnknownSync(method.input)(input) : null
-          const output = await connected.call({ ipc: token.id, method: name, input: encoded }, options?.signal)
+        return
+      }
 
-          return method.output ? Schema.decodeUnknownSync(method.output)(output) : undefined
-        }
+      if (message.type !== "event") return
 
-        return [name, method.input ? call : (options?: IpcCallOptions) => call(undefined, options)]
-      }),
-    )
+      const schema = specs.get(message.ipc)?.events?.[message.name]
+      const data = schema ? Schema.decodeUnknownSync(schema)(message.data) : message.data
 
-    const client = Object.assign(methods, {
-      state: () => state.values[token.id],
-      on(name: string, listener: (data: Decoded) => void) {
-        const set = listeners.get(token.id) ?? new Set()
-
-        const wrapped = (event: string, data: Decoded) => {
-          if (event === name) listener(data)
-        }
-
-        set.add(wrapped)
-        listeners.set(token.id, set)
-
-        return () => {
-          set.delete(wrapped)
-        }
-      },
+      listeners.get(message.ipc)?.forEach((listener) => listener(message.name, data))
     })
 
-    // SAFETY: `methods` holds one codec-checked function per method of the token's spec, beside `state` and `on`.
-    return client as IpcClient<IpcSpec>
+    const subscribe = (connected: Bridge, token: Ipc) => {
+      if (subscribed.has(token.id)) return
+
+      subscribed.add(token.id)
+      specs.set(token.id, token.spec)
+
+      const before = { ...changesOf(token.id) }
+
+      void connected
+        .subscribe(token.id)
+        .then((result) => {
+          const after = changesOf(token.id)
+
+          batch(() => {
+            if (after.available === before.available) setAvailable(token.id, result.available)
+
+            if (after.state === before.state && result.state !== undefined) {
+              setState("values", token.id, decodeState(token.id, result.state))
+            }
+          })
+        })
+        .catch((cause: unknown) => logError(`[plugin] ${token.id}`, cause))
+    }
+
+    const create = (connected: Bridge, token: Ipc): IpcClient<IpcSpec> => {
+      const methods = Object.fromEntries(
+        Object.entries(token.spec.methods).map(([name, method]) => {
+          const call = async (input: Decoded, options?: IpcCallOptions) => {
+            const encoded = method.input ? Schema.encodeUnknownSync(method.input)(input) : null
+            const output = await connected.call({ ipc: token.id, method: name, input: encoded }, options?.signal)
+
+            return method.output ? Schema.decodeUnknownSync(method.output)(output) : undefined
+          }
+
+          return [name, method.input ? call : (options?: IpcCallOptions) => call(undefined, options)]
+        }),
+      )
+
+      const client = Object.assign(methods, {
+        state: () => state.values[token.id],
+        on(name: string, listener: (data: Decoded) => void) {
+          const set = listeners.get(token.id) ?? new Set()
+
+          const wrapped = (event: string, data: Decoded) => {
+            if (event === name) listener(data)
+          }
+
+          set.add(wrapped)
+          listeners.set(token.id, set)
+
+          return () => {
+            set.delete(wrapped)
+          }
+        },
+      })
+
+      // SAFETY: `methods` holds one codec-checked function per method of the token's spec, beside `state` and `on`.
+      return client as IpcClient<IpcSpec>
+    }
+
+    const client = (token: Ipc) => {
+      if (!bridge) return undefined
+
+      subscribe(bridge, token)
+
+      if (!state.available[token.id]) return undefined
+
+      const existing = clients.get(token.id)
+
+      if (existing) return existing
+
+      const created = create(bridge, token)
+
+      clients.set(token.id, created)
+
+      return created
+    }
+
+    return {
+      client,
+      /** How many times the Ipc became available; 0 until it first is. Reactive. */
+      generation: (token: Ipc) => state.generations[token.id] ?? 0,
+      /** A client typed by its token, for host code that uses one Ipc directly. */
+      typed: <S extends IpcSpec>(token: Ipc<S>) =>
+        // SAFETY: the client was built from this token's spec, so its methods, state and events are those of `S`.
+        client(token) as IpcClient<S> | undefined,
+      /** Stops listening to the bridge. Call it when the owner of these clients goes away. */
+      dispose() {
+        stop?.()
+      },
+    }
   }
 
-  const client = (token: Ipc) => {
-    if (!bridge) return undefined
-
-    subscribe(bridge, token)
-
-    if (!state.available[token.id]) return undefined
-
-    const existing = clients.get(token.id)
-
-    if (existing) return existing
-
-    const created = create(bridge, token)
-
-    clients.set(token.id, created)
-
-    return created
-  }
-
-  return {
-    client,
-    /** How many times the Ipc became available; 0 until it first is. Reactive. */
-    generation: (token: Ipc) => state.generations[token.id] ?? 0,
-    /** A client typed by its token, for host code that uses one Ipc directly. */
-    typed: <S extends IpcSpec>(token: Ipc<S>) =>
-      // SAFETY: the client was built from this token's spec, so its methods, state and events are those of `S`.
-      client(token) as IpcClient<S> | undefined,
-    /** Stops listening to the bridge. Call it when the owner of these clients goes away. */
-    dispose() {
-      stop?.()
-    },
-  }
-}
-
-module platform {
-  // The platform code of ipc.vibe: console logging, which a .vibe file does not call directly (EK4402).
-
-  /** @throws {never} */
-  export function error(message: string, cause: unknown): void {
+  // Console logging, which .vibe code outside a module does not call directly (EK4402).
+  function logError(message: string, cause: unknown): void {
     console.error(message, cause)
   }
 }
+export { createIpcClients } from ipc

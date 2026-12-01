@@ -256,5 +256,15 @@ export function commandFailureDetail(code: number | null, output: { stdout: stri
     .replace(/OPENCODE_SSH_REGISTRATION_BEGIN[\s\S]*?(?:OPENCODE_SSH_REGISTRATION_END|$)/g, "")
     .trim()
 
-  return [output.stderr.trim(), stdout].filter(Boolean).join("\n") || JSON.stringify({ exitCode: code })
+  return [output.stderr.trim(), stdout].filter(Boolean).join("\n") || exitCodeDetail(code)
 }
+
+module exitDetail {
+  // `JSON.stringify` throws only for BigInt or cyclic values, never for a number or null.
+
+  /** @throws {never} */
+  export function exitCodeDetail(code: number | null) {
+    return JSON.stringify({ exitCode: code })
+  }
+}
+import { exitCodeDetail } from exitDetail

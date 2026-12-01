@@ -33,7 +33,7 @@ export function createBrowserRestoreStore(storage: BuiltinMainStorage) {
       const target = store(key)
       const value = { tabs: state.tabs.map((tab) => ({ id: tab.id, url: tab.url })), focusedTabID: state.focusedTabID }
 
-      if (JSON.stringify(target.value) !== JSON.stringify(value)) target.set(value)
+      if (!sameState(target.value, value)) target.set(value)
     },
     // Also drops the unimported desktop row, as the pane's own close always did.
     remove(key: string) {
@@ -42,3 +42,18 @@ export function createBrowserRestoreStore(storage: BuiltinMainStorage) {
     },
   }
 }
+
+module compare {
+  // `JSON.stringify` throws only for BigInt or cyclic values; a stored state holds only strings and null.
+
+  type State = {
+    readonly tabs: ReadonlyArray<{ readonly id: string; readonly url: string }>
+    readonly focusedTabID: string | null
+  }
+
+  /** @throws {never} */
+  export function sameState(a: State, b: State) {
+    return JSON.stringify(a) === JSON.stringify(b)
+  }
+}
+import { sameState } from compare

@@ -1,20 +1,18 @@
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { createSignal, For, onMount, Show } from "solid-js"
 import { createResizeObserver } from "@solid-primitives/resize-observer"
 import { Option } from "effect"
 import { Button } from "@opencode/ui/button"
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitleGroup } from "@opencode/ui/dialog"
-import { prefersReducedMotion } from "@opencode/ui/motion"
 import { usePlugin, type DialogHandle, type SetupContext } from "@opencode/plugin/gui"
 import {
   betaBuild,
   decodeEmbeddedNotes,
   sliceBetaNotes,
-  visualSource,
   type BetaNote,
   type BetaNotes,
 } from "./beta-notes.vibe"
 import type definition from "./index.vibe"
-import { createMutationObserver, documentElement, embeddedBetaNotes, getComputedStyle } from "./beta-dialog.platform.js"
+import { embeddedBetaNotes } from "./beta-dialog.platform.js"
 
 /**
  * Shows the features and fixes this beta build carries since the commit of the build the user saw last, and remembers
@@ -141,38 +139,52 @@ function Section(props: { title: string; notes: readonly BetaNote[]; open: (href
   )
 }
 
-/** What changed, drawn: the pull request's looping SVG at half size, only ever as an image, in the icon colour. */
-export function Visual(props: { visual: NonNullable<BetaNote["visual"]>; label?: string }) {
-  const [color, setColor] = createSignal<string>()
-  let frame!: HTMLSpanElement
+module visualImage {
+  // The visual's render throws what `visualSource` throws, as it did inline.
+  import { createSignal, onCleanup, onMount, Show } from "solid-js"
+  import { prefersReducedMotion } from "@opencode/ui/motion"
+  import { visualSource, type BetaNote } from "./beta-notes.vibe"
+  import { createMutationObserver, documentElement, getComputedStyle } from "./beta-dialog.platform.js"
 
-  // The theme lives on the root element's attributes; read the colour again when they change.
-  onMount(() => {
-    const read = () => setColor(getComputedStyle(frame).color)
-    const observer = createMutationObserver(read)
+  /**
+   * What changed, drawn: the pull request's looping SVG at half size, only ever as an image, in the icon colour.
+   *
+   * @throws {URIError} From `visualSource`, when the SVG holds a lone surrogate.
+   */
+  export function Visual(props: { visual: NonNullable<BetaNote["visual"]>; label?: string }) {
+    const [color, setColor] = createSignal<string>()
+    let frame!: HTMLSpanElement
 
-    read()
-    observer.observe(documentElement(), { attributes: true })
-    onCleanup(() => observer.disconnect())
-  })
+    // The theme lives on the root element's attributes; read the colour again when they change.
+    onMount(() => {
+      const read = () => setColor(getComputedStyle(frame).color)
+      const observer = createMutationObserver(read)
 
-  return (
-    <span ref={frame} class="block h-9 w-[120px] shrink-0 rounded-[6px] bg-current/[0.05] text-v2-icon-icon-base">
-      <Show when={color()}>
-        {(value) => (
-          <img
-            src={visualSource(props.visual, { color: value(), still: prefersReducedMotion() })}
-            alt={props.label ?? ""}
-            width="120"
-            height="36"
-            draggable={false}
-            class="block size-full object-contain"
-          />
-        )}
-      </Show>
-    </span>
-  )
+      read()
+      observer.observe(documentElement(), { attributes: true })
+      onCleanup(() => observer.disconnect())
+    })
+
+    return (
+      <span ref={frame} class="block h-9 w-[120px] shrink-0 rounded-[6px] bg-current/[0.05] text-v2-icon-icon-base">
+        <Show when={color()}>
+          {(value) => (
+            <img
+              src={visualSource(props.visual, { color: value(), still: prefersReducedMotion() })}
+              alt={props.label ?? ""}
+              width="120"
+              height="36"
+              draggable={false}
+              class="block size-full object-contain"
+            />
+          )}
+        </Show>
+      </span>
+    )
+  }
 }
+import { Visual } from visualImage
+export { Visual }
 
 /** Who made it and its pull request, quietly; `class` sets the type, the dialog's own scale by default. */
 export function Meta(props: { note: BetaNote; open: (href: string) => void; class?: string }) {

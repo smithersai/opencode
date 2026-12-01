@@ -240,16 +240,26 @@ export const LegacyBrowserNote = LegacyBrowserComment.pipe(
   }),
 )
 
+module legacyQuote {
+  // `JSON.stringify` throws only for BigInt or cyclic values, never for a string.
+
+  /** @throws {never} */
+  export function quote(value: string) {
+    return JSON.stringify(value)
+  }
+}
+import { quote } from legacyQuote
+
 // The subject those builds sent for an element whose ref no longer applies.
 function legacyBrowserNote(item: typeof LegacyBrowserComment.Type): NoteComment {
   const element = item.element
 
   const details = [
     element.role ? `role ${element.role}` : undefined,
-    element.name ? `accessible name ${JSON.stringify(element.name)}` : undefined,
-    element.text && element.text !== element.name ? `text ${JSON.stringify(element.text.slice(0, 80))}` : undefined,
+    element.name ? `accessible name ${quote(element.name)}` : undefined,
+    element.text && element.text !== element.name ? `text ${quote(element.text.slice(0, 80))}` : undefined,
     element.selector
-      ? `selector ${JSON.stringify(element.selector)}${
+      ? `selector ${quote(element.selector)}${
         element.selector.includes(" >>> ") ? ' (">>>" enters a shadow root)' : ""
       }`
       : undefined,
@@ -260,7 +270,7 @@ function legacyBrowserNote(item: typeof LegacyBrowserComment.Type): NoteComment 
     origin: "browser",
     label: element.label,
     icon: "select-element",
-    subject: `the ${JSON.stringify(element.label)} element in browser tab ${item.tabID} at ${item.url}${
+    subject: `the ${quote(element.label)} element in browser tab ${item.tabID} at ${item.url}${
       details.length ? ` (${details.join("; ")})` : ""
     }`,
     href: item.tabID,

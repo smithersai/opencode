@@ -104,18 +104,6 @@ export function betaBuild(version: string) {
   return version.match(/^v?0\.0\.0-(?:beta|next)-(\d+(?:\.\d+)?)$/)?.[1] ?? version
 }
 
-/**
- * A visual as an image source. An image never runs scripts or loads anything, and does not inherit the page's colour, so
- * `color` sets its currentColor. Reduced motion uses the still copy the build made without the animations.
- */
-export function visualSource(visual: NonNullable<BetaNote["visual"]>, input: { color: string; still: boolean }) {
-  const svg = input.still ? visual.still : visual.animated
-
-  return `data:image/svg+xml,${
-    encodeURIComponent(svg.replace(/<svg\b[^>]*>/i, (open) => `${open}<style>svg{color:${input.color}}</style>`))
-  }`
-}
-
 function item(note: typeof Note.Type): BetaNote {
   const summary = note.summary.trim().replace(/\.$/, "")
 
@@ -129,3 +117,23 @@ function item(note: typeof Note.Type): BetaNote {
     author: note.author && { name: note.author.name, avatar: note.author.avatar },
   }
 }
+
+module visual {
+  /**
+   * A visual as an image source. An image never runs scripts or loads anything, and does not inherit the page's colour, so
+   * `color` sets its currentColor. Reduced motion uses the still copy the build made without the animations.
+   *
+   * @throws {URIError} When the SVG holds a lone surrogate, which `encodeURIComponent` rejects.
+   */
+  export function visualSource(
+    visual: { readonly animated: string; readonly still: string },
+    input: { color: string; still: boolean },
+  ) {
+    const svg = input.still ? visual.still : visual.animated
+
+    return `data:image/svg+xml,${
+      encodeURIComponent(svg.replace(/<svg\b[^>]*>/i, (open) => `${open}<style>svg{color:${input.color}}</style>`))
+    }`
+  }
+}
+export { visualSource } from visual

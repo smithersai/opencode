@@ -56,7 +56,7 @@ export const createAskpass = effect (input: { binary: string; prompt: (prompt: {
               try input.prompt({ id, text: message.text, confirm: message.confirm })
               const value = try Deferred.await(response)
               const writer = try socket.writer
-              try writer.write(JSON.stringify({ value }))
+              try writer.write(try Effect.orDie(Effect.try({ try: () => JSON.stringify({ value }), catch: (error) => error })))
             } |> Effect.scoped(%),
           )|> Effect.raceFirst(%, Fiber.join(reader)))
       }

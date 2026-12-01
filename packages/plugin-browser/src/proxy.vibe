@@ -2,7 +2,6 @@ export * as BrowserProxy from "./proxy.js"
 
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http"
 import type { Duplex } from "node:stream"
-import { Schema } from "effect"
 import {
   bufferFrom,
   createAgent,
@@ -245,12 +244,19 @@ function parseURL(value: string | undefined) {
   return url
 }
 
-function target(url: URL) {
-  return Schema.decodeUnknownSync(Browser.TunnelTarget)({
-    host: url.hostname.replace(/^\[|\]$/g, ""),
-    port: url.port ? Number(url.port) : url.protocol === "https:" || url.protocol === "wss:" ? 443 : 80,
-  })
+module tunnelTarget {
+  import { Schema } from "effect"
+  import { Browser } from "./rpc.vibe"
+
+  /** @throws {Schema.SchemaError} */
+  export function target(url: URL) {
+    return Schema.decodeUnknownSync(Browser.TunnelTarget)({
+      host: url.hostname.replace(/^\[|\]$/g, ""),
+      port: url.port ? Number(url.port) : url.protocol === "https:" || url.protocol === "wss:" ? 443 : 80,
+    })
+  }
 }
+import { target } from tunnelTarget
 
 module platform {
   // The platform code of proxy.vibe: the Node HTTP server, its sockets and buffers, which VibeLang code does not use

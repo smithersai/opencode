@@ -34,8 +34,8 @@
     "@webgpu/types": "0.1.54",
     "typescript": "catalog:",
     "wrangler": "4.50.0",
-    "vibelang": "file:../../../.vibelang-toolchain/0.0.15-a06c4f8b266a/tarballs/vibelang-0.0.15-a06c4f8b266a.tgz",
-    "vibelang-vite": "file:../../../.vibelang-toolchain/0.0.15-a06c4f8b266a/tarballs/vibelang-vite-0.0.15-a06c4f8b266a.tgz"
+    "vibelang": "file:../../../.vibelang-toolchain/0.0.15-98c3b01289a9/tarballs/vibelang-0.0.15-98c3b01289a9.tgz",
+    "vibelang-vite": "file:../../../.vibelang-toolchain/0.0.15-98c3b01289a9/tarballs/vibelang-vite-0.0.15-98c3b01289a9.tgz"
   },
   "engines": {
     "node": ">=22"

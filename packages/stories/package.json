@@ -20,7 +20,7 @@
     "typescript": "catalog:",
     "vite": "7.3.6",
     "vite-plugin-solid": "2.11.12",
-    "vibelang": "file:../../.vibelang-toolchain/0.0.15-a06c4f8b266a/tarballs/vibelang-0.0.15-a06c4f8b266a.tgz",
-    "vibelang-vite": "file:../../.vibelang-toolchain/0.0.15-a06c4f8b266a/tarballs/vibelang-vite-0.0.15-a06c4f8b266a.tgz"
+    "vibelang": "file:../../.vibelang-toolchain/0.0.15-98c3b01289a9/tarballs/vibelang-0.0.15-98c3b01289a9.tgz",
+    "vibelang-vite": "file:../../.vibelang-toolchain/0.0.15-98c3b01289a9/tarballs/vibelang-vite-0.0.15-98c3b01289a9.tgz"
   }
 }

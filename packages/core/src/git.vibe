@@ -877,13 +877,17 @@ const layer = Layer.effect(
      * sees every change made before each call.
      */
     const captureTree = Effect.fn("Git.tree.capture")(function*(input: CaptureInput) {
-      const key = JSON.stringify([
-        input.repository.gitDirectory,
-        input.repository.worktree,
-        input.scopes,
-        input.ignores?.gitDirectory,
-        input.maximumUntrackedFileBytes,
-      ])
+      const key = yield* Effect.try({
+        try: () =>
+          JSON.stringify([
+            input.repository.gitDirectory,
+            input.repository.worktree,
+            input.scopes,
+            input.ignores?.gitDirectory,
+            input.maximumUntrackedFileBytes,
+          ]),
+        catch: (error) => error,
+      }).pipe(Effect.orDie)
       const pending = pendingCaptures.get(key)
       if (pending) {
         const exit = yield* Effect.exit(Deferred.await(pending))

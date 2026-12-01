@@ -71,9 +71,25 @@ const envelope = (aggregateID: string, seq: number, version: number) => ({
   version: Event.Version.make(version),
 })
 
-// Every stored event decodes through here, so payloads written in older shapes are upgraded in one place.
-const decodeStoredData = (definition: Event.DurableDefinition, data: unknown) =>
-  Schema.decodeUnknownSync(definition.data)(SessionLegacy.event(definition.type, data))
+module eventData {
+  import { Schema } from "effect"
+  import type { Event } from "@opencode/schema/event"
+  import { SessionLegacy } from "@opencode/schema/session-legacy"
+
+  /**
+   * Every stored event decodes through here, so payloads written in older shapes are upgraded in one place.
+   * @throws {Schema.SchemaError} when the upgraded payload does not match the event schema.
+   */
+  export function decodeStoredData(definition: Event.DurableDefinition, data: unknown) {
+    return Schema.decodeUnknownSync(definition.data)(SessionLegacy.event(definition.type, data))
+  }
+
+  /** Encodes an event payload for storage. @throws {Schema.SchemaError} when the payload does not match. */
+  export function encodeData(definition: Event.DurableDefinition, data: unknown) {
+    return Schema.encodeUnknownSync(definition.data)(data) as Record<string, unknown>
+  }
+}
+import { decodeStoredData, encodeData } from eventData
 
 const decodeSerializedEvent = effect (event: SerializedEvent): Event.Payload!InvalidDurableEventError => {
   const definition = Durable.get(event.type)
@@ -85,7 +101,7 @@ const decodeSerializedEvent = effect (event: SerializedEvent): Event.Payload!Inv
     created: event.created ?? 0,
     type: definition.type,
     durable: envelope(event.aggregateID, event.seq, definition.durable.version),
-    data: decodeStoredData(definition, event.data),
+    data: try Effect.orDie(Effect.try({ try: () => decodeStoredData(definition, event.data), catch: (error) => error })),
   }
 }
 
@@ -325,8 +341,6 @@ export function configured(options?: Options) {
                           .get()
                           .pipe(Effect.orDie)
                         const latest = row?.seq ?? -1
-                        const encode = () =>
-                          Schema.encodeUnknownSync(definition.data)(event.data) as Record<string, unknown>
                         if (input?.strictOwner && row?.ownerID && row.ownerID !== input.ownerID) {
                           yield* Effect.die(
                             new InvalidDurableEventError({
@@ -352,7 +366,11 @@ export function configured(options?: Options) {
                             && stored.created === (event.created ?? 0)
                             // Rows written before a payload rename compare in their upgraded shape.
                             && (yield* Effect.try({
-                              try: () => isDeepStrictEqual(SessionLegacy.event(definition.type, stored.data), encode()),
+                              try: () =>
+                                isDeepStrictEqual(
+                                  SessionLegacy.event(definition.type, stored.data),
+                                  encodeData(definition, event.data),
+                                ),
                               catch: (error) => error,
                             }).pipe(Effect.orDie))
                           ) {
@@ -435,7 +453,10 @@ export function configured(options?: Options) {
                                 seq,
                                 created: event.created ?? 0,
                                 type: versionedType(definition.type, durable.version),
-                                data: encode(),
+                                data: yield* Effect.try({
+                                  try: () => encodeData(definition, event.data),
+                                  catch: (error) => error,
+                                }).pipe(Effect.orDie),
                               },
                             ])
                             .run()
@@ -655,10 +676,10 @@ export function configured(options?: Options) {
                                 seq,
                                 created: event.created,
                                 type: versionedType(item.definition.type, item.definition.durable.version),
-                                data: Schema.encodeUnknownSync(item.definition.data)(item.event.data) as Record<
-                                  string,
-                                  unknown
-                                >,
+                                data: yield* Effect.try({
+                                  try: () => encodeData(item.definition, item.event.data),
+                                  catch: (error) => error,
+                                }).pipe(Effect.orDie),
                               })
                             }
                           }
@@ -707,7 +728,10 @@ export function configured(options?: Options) {
                   id: event.id,
                   created: event.created ?? 0,
                   type: definition.type,
-                  data: decodeStoredData(definition, event.data),
+                  data: yield* Effect.try({
+                    try: () => decodeStoredData(definition, event.data),
+                    catch: (error) => error,
+                  }).pipe(Effect.orDie),
                 } as Event.Payload
                 const committed = yield* commitDurableEvent(definition, payload, {
                   seq: event.seq,

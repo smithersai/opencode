@@ -85,7 +85,19 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/InstructionEntry") {}
 
-const renderValue = (value: Schema.Json) => (typeof value === "string" ? value : JSON.stringify(value, null, 2))
+module jsonText {
+  import type { Schema } from "effect"
+
+  /**
+   * Renders a stored value. Values reach here parsed from the database or decoded by the JSON codec, so they are
+   * acyclic trees of plain JSON, which always serialize.
+   * @throws {never}
+   */
+  export function renderValue(value: Schema.Json) {
+    return typeof value === "string" ? value : JSON.stringify(value, null, 2)
+  }
+}
+import { renderValue } from jsonText
 
 const renderBlock = (key: Key, value: Schema.Json) =>
   [`<context key="${key}">`, renderValue(value), "</context>"].join("\n")
@@ -137,7 +149,9 @@ const layer = Layer.effect(
     })
 
     const put = Effect.fn("InstructionEntry.put")(function*(input: Parameters<Interface["put"]>[0]) {
-      const actualBytes = utf8ByteLength(JSON.stringify(input.value))
+      const actualBytes = utf8ByteLength(
+        yield* Effect.try({ try: () => JSON.stringify(input.value), catch: (cause) => cause }).pipe(Effect.orDie),
+      )
       if (actualBytes > MaxValueBytes) {
         yield* new ValueTooLargeError({
           actualBytes,

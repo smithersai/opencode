@@ -221,7 +221,11 @@ export const GoogleVertexPlugin = define({
       Stream.runForEach(() =>
         Effect.gen(function*() {
           const next = yield* load()
-          if (JSON.stringify(next) === JSON.stringify(selected.settings)) return
+          const unchanged = yield* Effect.try({
+            try: () => JSON.stringify(next) === JSON.stringify(selected.settings),
+            catch: (cause) => cause,
+          }).pipe(Effect.orDie)
+          if (unchanged) return
           selected.settings = next
           yield* ctx.provider.reload()
           yield* ctx.model.reload()

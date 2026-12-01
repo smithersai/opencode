@@ -99,11 +99,19 @@ const SearchOutput = Schema.Struct({
   remaining: NonNegativeInt,
   next: Schema.NullOr(Schema.Struct({ offset: NonNegativeInt })),
 })
+module stringLiteral {
+  /** The JSON string literal of a string; serializing a string primitive cannot throw. @throws {never} */
+  export function quote(value: string): string {
+    return JSON.stringify(value)
+  }
+}
+import { quote } from stringLiteral
+
 export const toolExpression = (path: string) =>
   "tools"
   + path
     .split(".")
-    .map((segment) => (identifierSegment.test(segment) ? `.${segment}` : `[${JSON.stringify(segment)}]`))
+    .map((segment) => (identifierSegment.test(segment) ? `.${segment}` : `[${quote(segment)}]`))
     .join("")
 
 export class ToolReference {

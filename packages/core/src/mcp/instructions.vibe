@@ -6,6 +6,14 @@ import { Permission } from "../permission.js"
 import { McpTool } from "../tool/mcp.js"
 import { Mcp } from "./index.js"
 import { Instructions } from "../instructions/index.js"
+import { quote } from jsonText
+
+module jsonText {
+  /** The JSON string literal of a string; serializing a string primitive cannot throw. @throws {never} */
+  export function quote(value: string): string {
+    return JSON.stringify(value)
+  }
+}
 
 const Summary = Schema.Struct({
   server: Schema.String,
@@ -20,7 +28,7 @@ const entries = (servers: ReadonlyArray<Summary>) =>
     if (server.codemode !== false) {
       result.push(
         `    Use tools from this server through \`execute\` under \`tools[${
-          JSON.stringify(McpTool.namespace(server.server))
+          quote(McpTool.namespace(server.server))
         }]\`.`,
       )
     }

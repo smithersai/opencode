@@ -119,7 +119,10 @@ const load = Effect.fn("PluginModule.load")(function*(
     id: Host.packageID(installed ?? { directory: operation.target }),
     effect: () => Effect.void,
   }
-  const revision = JSON.stringify([operation, server ? server.version : installed?.revision])
+  const revision = yield* Effect.try({
+    try: () => JSON.stringify([operation, server ? server.version : installed?.revision]),
+    catch: (cause) => cause,
+  }).pipe(Effect.orDie)
   // A local plugin's `./gui-experimental` bundle is outside the server entry's import graph: watch it, and let its
   // content change the GUI's revision, so an edit reloads the GUI like a server or TUI edit reloads theirs. A package's
   // bundle changes only with its installed version. The GUI's revision is a hash: windows receive it, and the operation
@@ -147,7 +150,15 @@ const load = Effect.fn("PluginModule.load")(function*(
       ...(entrypoints.gui ? { gui: true as const } : {}),
     },
     gui: entrypoints.gui
-      ? { file: entrypoints.gui, revision: Hash.sha256(JSON.stringify([revision, bundle])), options: guiOptions }
+      ? {
+        file: entrypoints.gui,
+        revision: Hash.sha256(
+          yield* Effect.try({ try: () => JSON.stringify([revision, bundle]), catch: (cause) => cause }).pipe(
+            Effect.orDie,
+          ),
+        ),
+        options: guiOptions,
+      }
       : undefined,
     revision,
     // A local plugin's directory (or legacy standalone file), where clients resolve its other parts.

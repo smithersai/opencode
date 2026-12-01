@@ -1,6 +1,5 @@
 export * as ConfigMigrateV1 from "./migrate.js"
 
-import { ConfigAgent } from "@opencode/schema/config/agent"
 import { ConfigAgentV1 } from "./agent.js"
 import { ConfigCommandV1 } from "./command.js"
 import { ConfigMCPV1 } from "./mcp.js"
@@ -10,8 +9,23 @@ import { ConfigProviderOptionsV1 } from "./provider-options.js"
 import { Provider } from "../../provider.js"
 import { Model } from "../../model.js"
 
-const decodeOptions = { errors: "all", onExcessProperty: "ignore" } as const
-const decodeAgent = Schema.decodeUnknownSync(Schema.fromJsonString(ConfigAgent.Info), decodeOptions)
+module agentJson {
+  import { Schema } from "effect"
+  import { ConfigAgent } from "@opencode/schema/config/agent"
+
+  const decodeOptions = { errors: "all", onExcessProperty: "ignore" } as const
+  const decodeAgent = Schema.decodeUnknownSync(Schema.fromJsonString(ConfigAgent.Info), decodeOptions)
+
+  /**
+   * Decodes a migrated agent through its JSON text. It throws a TypeError for an options value JSON cannot hold and a
+   * SchemaError for an invalid agent, which reach callers of the exported synchronous `migrateAgent`, including config
+   * normalization in TypeScript; it declares no throws, so this keeps an unknown contract.
+   */
+  export function decodeAgentJson(input: unknown) {
+    return decodeAgent(JSON.stringify(input))
+  }
+}
+import { decodeAgentJson } from agentJson
 
 function permissions(info?: ConfigPermissionV1.Info) {
   const rules = (info ?? []).flatMap(([key, rule]) => {
@@ -36,20 +50,18 @@ export function migrateAgent(info: ConfigAgentV1.Info) {
     ...(info.temperature === undefined ? {} : { temperature: info.temperature }),
     ...(info.top_p === undefined ? {} : { top_p: info.top_p }),
   }
-  return decodeAgent(
-    JSON.stringify({
-      model: modelSelection(info.model, info.variant),
-      request: Object.keys(body).length ? { body } : undefined,
-      system: info.prompt,
-      description: info.description,
-      mode: info.mode,
-      hidden: info.hidden,
-      color: info.color === undefined ? undefined : info.color.startsWith("#") ? info.color : "#aaaaaa",
-      steps: info.steps,
-      disabled: info.disable,
-      permissions: permissions(info.permission),
-    }),
-  )
+  return decodeAgentJson({
+    model: modelSelection(info.model, info.variant),
+    request: Object.keys(body).length ? { body } : undefined,
+    system: info.prompt,
+    description: info.description,
+    mode: info.mode,
+    hidden: info.hidden,
+    color: info.color === undefined ? undefined : info.color.startsWith("#") ? info.color : "#aaaaaa",
+    steps: info.steps,
+    disabled: info.disable,
+    permissions: permissions(info.permission),
+  })
 }
 
 export function migrateCommand(command: ConfigCommandV1.Info) {

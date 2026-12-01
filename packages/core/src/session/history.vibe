@@ -2,7 +2,6 @@ import { and, asc, desc, eq, gte, lt, or, sql } from "drizzle-orm"
 import { Message } from "@opencode/ai/effect"
 import { Effect, Option, Schema } from "effect"
 import type { Model } from "@opencode/schema/model"
-import { SessionLegacy } from "@opencode/schema/session-legacy"
 import { Database } from "../database/database.js"
 import { MessageDecodeError } from "./error.js"
 import { SessionMessage } from "./message.js"
@@ -17,7 +16,6 @@ import { SessionStored } from "./stored.js"
 type DatabaseService = Database.Interface["db"]
 
 const decode = Schema.decodeUnknownEffect(SessionMessage.Info)
-const decodeSync = Schema.decodeUnknownSync(SessionMessage.Info)
 const decodeStoredUser = Schema.decodeUnknownEffect(SessionStored.User)
 const decodeMedia = Schema.decodeUnknownEffect(SessionMessage.MediaInfo)
 
@@ -84,14 +82,31 @@ const latestCompaction = Effect.fnUntraced(function*(
     .pipe(Effect.orDie)
 })
 
-// Every stored message row decodes through here, so rows written in older shapes are upgraded in one place.
-const rowInput = (row: typeof SessionMessageTable.$inferSelect) => ({
-  ...SessionLegacy.message(row.type, row.data),
-  id: row.id,
-  type: row.type,
-})
+module messageRow {
+  import { Schema } from "effect"
+  import { SessionLegacy } from "@opencode/schema/session-legacy"
+  import { SessionMessage } from "./message.js"
+  import type { SessionMessageTable } from "./sql.js"
 
-export const decodeMessageRowSync = (row: typeof SessionMessageTable.$inferSelect) => decodeSync(rowInput(row))
+  const decodeSync = Schema.decodeUnknownSync(SessionMessage.Info)
+
+  /**
+   * Every stored message row decodes through here, so rows written in older shapes are upgraded in one place. It keeps
+   * the non-throwing contract it had outside this module.
+   * @throws {never}
+   */
+  export const rowInput = (row: typeof SessionMessageTable.$inferSelect) => ({
+    ...SessionLegacy.message(row.type, row.data),
+    id: row.id,
+    type: row.type,
+  })
+
+  /** @throws {Schema.SchemaError} when the row does not decode. */
+  export const decodeMessageRowSync = (row: typeof SessionMessageTable.$inferSelect) => decodeSync(rowInput(row))
+}
+import { decodeMessageRowSync, rowInput } from messageRow
+
+export { decodeMessageRowSync }
 
 const decodeError = (row: typeof SessionMessageTable.$inferSelect) => () =>
   new MessageDecodeError({

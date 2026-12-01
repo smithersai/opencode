@@ -209,15 +209,20 @@ export const locationLayer = Layer.effect(
     const sdks = new Map<string, SDK>()
     const functionIDs = new WeakMap<object, number>()
     let nextFunctionID = 0
+    // An unserializable key is a defect, as the throw inside the generator was.
     const cacheKey = (input: unknown) =>
-      JSON.stringify(input, (_key, value: unknown) => {
-        if (typeof value !== "function") return value
-        const existing = functionIDs.get(value)
-        if (existing !== undefined) return `function:${existing}`
-        const id = nextFunctionID++
-        functionIDs.set(value, id)
-        return `function:${id}`
-      }) ?? ""
+      Effect.try({
+        try: () =>
+          JSON.stringify(input, (_key, value: unknown) => {
+            if (typeof value !== "function") return value
+            const existing = functionIDs.get(value)
+            if (existing !== undefined) return `function:${existing}`
+            const id = nextFunctionID++
+            functionIDs.set(value, id)
+            return `function:${id}`
+          }) ?? "",
+        catch: (error) => error,
+      }).pipe(Effect.orDie)
 
     const register = <Event>(
       hooks: () => ((event: Event) => Effect.Effect<void> | void)[],
@@ -261,7 +266,7 @@ export const locationLayer = Layer.effect(
       runSDK: (event) => run(sdkHooks, event),
       runLanguage: (event) => run(languageHooks, event),
       language: Effect.fn("AISDK.language")(function*(model) {
-        const key = cacheKey({
+        const key = yield* cacheKey({
           providerID: model.providerID,
           canonical: model.canonical,
           id: model.id,
@@ -283,7 +288,7 @@ export const locationLayer = Layer.effect(
 
         const packageName = Provider.packageName(model.package)
         const options = prepareOptions(model, packageName)
-        const sdkKey = cacheKey({
+        const sdkKey = yield* cacheKey({
           providerID: model.providerID,
           canonical: model.canonical,
           package: packageName,
@@ -994,8 +999,11 @@ function apiCallError(error: APICallError) {
 function errorBody(value: unknown) {
   if (typeof value === "string") return value
   if (value instanceof Error || !Schema.is(Schema.Json)(value)) return undefined
-  return ProviderShared.encodeJson(value)
+  // The value is an acyclic tree of plain objects, arrays and JSON primitives, so it always encodes.
+  return Option.getOrUndefined(encodeJsonOption(value))
 }
+
+const encodeJsonOption = Schema.encodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 
 const ProviderErrorDetail = Schema.Struct({
   message: Schema.optionalKey(Schema.String),

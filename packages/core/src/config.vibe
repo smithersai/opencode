@@ -188,13 +188,17 @@ export const layer = (options?: Options) =>
           ),
         )
         return yield* Effect.forEach(configs, (config) =>
-          ConfigVariable.substitute({
-            type: "virtual",
-            source: entry.origin,
-            dir: entry.origin,
-            text: JSON.stringify(config),
-            env: variables,
-          }).pipe(
+          Effect.try({ try: () => JSON.stringify(config), catch: (error) => error }).pipe(
+            Effect.orDie,
+            Effect.flatMap((text) =>
+              ConfigVariable.substitute({
+                type: "virtual",
+                source: entry.origin,
+                dir: entry.origin,
+                text,
+                env: variables,
+              })
+            ),
             Effect.flatMap((text) => parseInfo(text, entry.origin)),
             Effect.map((info) => (info ? new Document({ type: "document", info }) : undefined)),
           )).pipe(Effect.map((documents) => documents.filter((document) => document !== undefined)))

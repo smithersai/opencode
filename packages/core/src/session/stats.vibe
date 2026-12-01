@@ -326,7 +326,10 @@ export const get = Effect.fn("SessionStats.get")(effect (input: Input = {}) => {
 
   const days = [...activity.entries()].sort(([a], [b]) => a.localeCompare(b))
   return {
-    range: { from: DateTime.makeUnsafe(from), to: DateTime.makeUnsafe(to) },
+    range: {
+      from: try Effect.orDie(Effect.try({ try: () => DateTime.makeUnsafe(from), catch: (cause) => cause })),
+      to: try Effect.orDie(Effect.try({ try: () => DateTime.makeUnsafe(to), catch: (cause) => cause })),
+    },
     sessions: sessions.size,
     subagents: subagents.size,
     prompts: totals.prompts,

@@ -161,7 +161,11 @@ export const SnowflakeCortexPlugin = define({
                     ? "refresh_token"
                     : /^[-_A-Za-z0-9]+$/.test(role)
                     ? `refresh_token session:role:${role}`
-                    : `refresh_token session:role-encoded:${encodeURIComponent(role)}`,
+                    : `refresh_token session:role-encoded:${
+                      yield* Effect.try({ try: () => encodeURIComponent(role), catch: (cause) => cause }).pipe(
+                        Effect.orDie,
+                      )
+                    }`,
                   code_challenge: challenge,
                   code_challenge_method: "S256",
                 }).toString()

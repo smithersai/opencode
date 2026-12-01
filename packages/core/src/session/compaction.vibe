@@ -37,6 +37,7 @@ import { toLLMMessages } from "./runner/to-llm-message.js"
 import { SessionRecentText } from "./recent-text.js"
 import { contentFilterError, toSessionError } from "./to-session-error.js"
 import { SessionUsage } from "./usage.js"
+import { jsonText } from estimateText
 
 export type Settings = {
   auto: boolean
@@ -801,7 +802,7 @@ export const layer = Layer.effect(
       return llm.stream(request, options).pipe(
         Stream.runFoldEffect(
           (): Streamed => ({ text: "" }),
-          effect (streamed, event): Streamed!(AIError | Failure)! => {
+          effect (streamed, event): Streamed!(AIError | Failure) => {
             if (LLMEvent.is.providerError(event)) {
               if (event.classification === undefined) {
                 return try unusable({ type: "provider.error", message: event.message })
@@ -1100,7 +1101,7 @@ const flattenMessage = (message: Message, level: number) => {
       if (level >= USER_ONLY) return []
       if (part.type === "media") return [`[${part.media.mediaType} omitted]`]
       if (part.type === "tool-call") {
-        const input = JSON.stringify(part.input) ?? ""
+        const input = jsonText(part.input) ?? ""
         return [`[Assistant tool call]: ${part.name}(${level >= OUTPUTS_REMOVED ? clip(input) : input})`]
       }
       if (part.type !== "tool-result") return []
@@ -1111,7 +1112,7 @@ const flattenMessage = (message: Message, level: number) => {
         ? SessionRecentText.serializeToolContent(result.value)
         : typeof result.value === "string"
         ? result.value
-        : (JSON.stringify(result.value) ?? "")
+        : (jsonText(result.value) ?? "")
       return [`[${label}]: ${level >= OUTPUTS_CLIPPED ? clip(output) : output}`]
     })
     .join("\n")
@@ -1252,7 +1253,7 @@ const estimateRequest = (request: Pick<LLMRequest, "system" | "tools" | "message
 
 /** Only what providers receive; `metadata` and `native` stay local. */
 const estimateTool = (tool: ToolEntry): number => {
-  if (tool.type === "tool") return Token.estimate(tool.name + tool.description + JSON.stringify(tool.inputSchema))
+  if (tool.type === "tool") return Token.estimate(tool.name + tool.description + jsonText(tool.inputSchema))
   return (
     Token.estimate(tool.name + (tool.description ?? ""))
     + tool.tools.reduce((sum, entry) => sum + estimateTool(entry), 0)
@@ -1267,7 +1268,7 @@ const estimatePart = (part: ContentPart): number => {
   if (part.type === "effort") return 0
   if (part.type === "text" || part.type === "reasoning") return Token.estimate(part.text)
   if (part.type === "media") return estimateMedia(part.media.mediaType)
-  if (part.type === "tool-call") return Token.estimate(part.name + (JSON.stringify(part.input) ?? ""))
+  if (part.type === "tool-call") return Token.estimate(part.name + (jsonText(part.input) ?? ""))
 
   if (part.result.type === "content") {
     return part.result.value.reduce(
@@ -1276,7 +1277,7 @@ const estimatePart = (part: ContentPart): number => {
     )
   }
   const value = part.result.value
-  return Token.estimate(typeof value === "string" ? value : (JSON.stringify(value) ?? ""))
+  return Token.estimate(typeof value === "string" ? value : (jsonText(value) ?? ""))
 }
 
 const estimateMedia = (mime: string) => {
@@ -1284,4 +1285,15 @@ const estimateMedia = (mime: string) => {
   if (type.startsWith("image/")) return IMAGE_TOKEN_ESTIMATE
   if (type === "application/pdf") return PDF_TOKEN_ESTIMATE
   return 0
+}
+
+module estimateText {
+  /**
+   * `JSON.stringify` for tool inputs, schemas and results. It throws a TypeError for a BigInt or a cycle, which reaches
+   * callers of the exported synchronous `estimatePrompt`, `estimateContext` and `recentUserMessages`; those declare no
+   * throws, so this keeps an unknown contract.
+   */
+  export function jsonText(value: unknown): string | undefined {
+    return JSON.stringify(value)
+  }
 }

@@ -268,7 +268,7 @@ function run(db: DatabaseService, event: MessageEvent) {
   return Effect.gen(function*() {
     const updateMessage = Effect.fnUntraced(function*(message: SessionMessage.Info) {
       const stored = yield* SessionBlob.externalize(db, message)
-      const { id: _, type, ...data } = encodeStored(stored)
+      const { id: _, type, ...data } = yield* encodeStored(stored)
       const updated = yield* db
         .update(SessionMessageTable)
         .set({ type, time_created: DateTime.toEpochMillis(message.time.created), data })
@@ -311,7 +311,13 @@ function run(db: DatabaseService, event: MessageEvent) {
           }).pipe(Effect.orDie)
           return try query.get().pipe(
             Effect.orDie,
-            Effect.map((row) => (row?.model ? Schema.decodeUnknownSync(Model.Ref)(row.model) : undefined)),
+            Effect.flatMap((row) =>
+              Effect.try({
+                try: () => (row?.model ? Schema.decodeUnknownSync(Model.Ref)(row.model) : undefined),
+                catch: (cause) => cause,
+              })
+            ),
+            Effect.orDie,
           )
         }
       },
@@ -361,7 +367,10 @@ function run(db: DatabaseService, event: MessageEvent) {
             .get()
             .pipe(Effect.orDie)
           if (!row) return
-          const message = SessionHistory.decodeMessageRowSync(row)
+          const message = yield* Effect.try({
+            try: () => SessionHistory.decodeMessageRowSync(row),
+            catch: (cause) => cause,
+          }).pipe(Effect.orDie)
           return message.type === "assistant" && !message.time.completed ? message : undefined
         })
       },
@@ -380,7 +389,10 @@ function run(db: DatabaseService, event: MessageEvent) {
             .get()
             .pipe(Effect.orDie)
           if (!row) return
-          const message = SessionHistory.decodeMessageRowSync(row)
+          const message = yield* Effect.try({
+            try: () => SessionHistory.decodeMessageRowSync(row),
+            catch: (cause) => cause,
+          }).pipe(Effect.orDie)
           return message.type === "assistant" ? message : undefined
         })
       },
@@ -401,7 +413,10 @@ function run(db: DatabaseService, event: MessageEvent) {
             .get()
             .pipe(Effect.orDie)
           if (!row) return
-          const message = SessionHistory.decodeMessageRowSync(row)
+          const message = yield* Effect.try({
+            try: () => SessionHistory.decodeMessageRowSync(row),
+            catch: (cause) => cause,
+          }).pipe(Effect.orDie)
           return message.type === "shell" ? message : undefined
         })
       },
@@ -422,7 +437,10 @@ function run(db: DatabaseService, event: MessageEvent) {
             .get()
             .pipe(Effect.orDie)
           if (!row) return
-          const message = SessionHistory.decodeMessageRowSync(row)
+          const message = yield* Effect.try({
+            try: () => SessionHistory.decodeMessageRowSync(row),
+            catch: (cause) => cause,
+          }).pipe(Effect.orDie)
           return message.type === "compaction" ? message : undefined
         })
       },
@@ -435,15 +453,19 @@ function run(db: DatabaseService, event: MessageEvent) {
   })
 }
 
+// A message that does not encode is a defect.
 const encodeStored = (message: SessionMessage.Info | SessionStored.User) =>
-  message.type === "user" ? encodeStoredUser(message) : encodeMessage(message)
+  Effect.try({
+    try: () => (message.type === "user" ? encodeStoredUser(message) : encodeMessage(message)),
+    catch: (cause) => cause,
+  }).pipe(Effect.orDie)
 
 const insertMessage = Effect.fnUntraced(function*(
   db: DatabaseService,
   event: SessionEvent.DurableEvent,
   message: SessionMessage.Info | SessionStored.User,
 ) {
-  const { id: _, type, ...data } = encodeStored(yield* SessionBlob.externalize(db, message))
+  const { id: _, type, ...data } = yield* encodeStored(yield* SessionBlob.externalize(db, message))
   yield* db
     .insert(SessionMessageTable)
     .values({
@@ -720,7 +742,11 @@ const layer = Layer.effectDiscard(
           id: event.data.inboxID,
           sessionID: event.data.sessionID,
         })
-        const time = { created: DateTime.makeUnsafe(event.created) }
+        const time = {
+          created: yield* Effect.try({ try: () => DateTime.makeUnsafe(event.created), catch: (cause) => cause }).pipe(
+            Effect.orDie,
+          ),
+        }
         if (input.type === "user") {
           yield* insertMessage(db, event, {
             id: input.id,

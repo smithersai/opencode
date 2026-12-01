@@ -181,7 +181,9 @@ const headless = (app: App.Info) =>
           {
             method: "POST",
             headers: headers("application/json", app),
-            body: JSON.stringify({ client_id: clientID }),
+            body: yield* Effect.try({ try: () => JSON.stringify({ client_id: clientID }), catch: (cause) => cause }).pipe(
+              Effect.orDie,
+            ),
           },
         )
         const interval = Math.max(Number.parseInt(device.interval) || 5, 1) * 1000

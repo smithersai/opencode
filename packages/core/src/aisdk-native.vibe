@@ -1,6 +1,14 @@
 export * as AISDKNative from "./aisdk-native.js"
 
 import { Provider } from "./provider.js"
+import { encodeApiKeys } from apiKeys
+
+module apiKeys {
+  /** JSON text of decoded API keys, a fresh record of strings, which always serializes. @throws {never} */
+  export function encodeApiKeys(keys: Readonly<Record<string, string>>): string {
+    return JSON.stringify(keys)
+  }
+}
 
 type Overlays = {
   settings?: Provider.Settings
@@ -279,7 +287,7 @@ function openRouterRequest(settings: Legacy): Pick<Overlay, "headers"> {
       ...(settings.appUrl === undefined ? {} : { "HTTP-Referer": settings.appUrl }),
       ...(settings.api_keys === undefined || Object.keys(settings.api_keys).length === 0
         ? {}
-        : { "X-Provider-API-Keys": JSON.stringify(settings.api_keys) }),
+        : { "X-Provider-API-Keys": encodeApiKeys(settings.api_keys) }),
     },
     settings.headers,
   ) ?? {}
@@ -338,4 +346,7 @@ const Legacy = Schema.StructWithRest(
   [Schema.Record(Schema.String, Schema.Unknown)],
 )
 type Legacy = typeof Legacy.Type
-const decode = Schema.decodeUnknownSync(Legacy)
+const decodeLegacy = Schema.decodeUnknownOption(Legacy)
+// Every field is lenient and the rest accepts any value, so a settings object always decodes and the fallback is
+// unreachable.
+const decode = (settings: object): Legacy => Option.getOrElse(decodeLegacy(settings), () => ({}))

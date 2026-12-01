@@ -36,8 +36,21 @@ export function packageName(value: string | undefined) {
 }
 
 type Json = Schema.Schema.Type<typeof Schema.Json>
-const JsonRecord = Schema.Record(Schema.String, Schema.Json)
-const decodeJsonRecord = Schema.decodeUnknownSync(JsonRecord)
+
+module jsonRecord {
+  import { Schema } from "effect"
+
+  const decode = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))
+
+  /**
+   * Decodes merged settings or body overlays. It throws a SchemaError for a non-JSON value, which reaches callers of
+   * `mergeOverlay`, including plugin editor callbacks whose types declare no throws, so this keeps an unknown contract.
+   */
+  export function decodeJsonRecord(value: unknown) {
+    return decode(value)
+  }
+}
+import { decodeJsonRecord } from jsonRecord
 
 export class LoadError extends Schema.TaggedError<LoadError>()("Provider.LoadError", {
   package: Schema.String,

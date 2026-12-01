@@ -12,6 +12,7 @@ import { OauthCallbackPage } from "../../oauth/page.js"
 import { Provider } from "../../provider.js"
 import type { PluginInternal } from "../internal.js"
 import { concatText, importHttp, randomBase64Url } from platform
+import { encodeFlat } from jsonText
 
 const providerID = Provider.ID.make("digitalocean")
 const integrationID = Integration.ID.make("digitalocean")
@@ -69,7 +70,7 @@ const oauth = {
             if (error || !access || body?.state !== state) {
               const message = error || (access ? "Invalid OAuth state" : "Missing access token")
               Effect.runFork(Deferred.fail(token, new Error(message)))
-              response.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: message }))
+              response.writeHead(400, { "Content-Type": "application/json" }).end(encodeFlat({ error: message }))
               return
             }
             const expires = Number.parseInt(body.expires_in ?? "0", 10)
@@ -79,7 +80,7 @@ const oauth = {
                 expiresIn: Number.isFinite(expires) && expires > 0 ? expires : 60 * 60 * 24 * 30,
               }),
             )
-            response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: true }))
+            response.writeHead(200, { "Content-Type": "application/json" }).end(encodeFlat({ ok: true }))
           })
           return
         }
@@ -217,5 +218,12 @@ module platform {
   /** @throws {never} */
   export function concatText(chunks: Buffer[]): string {
     return Buffer.concat(chunks).toString("utf8")
+  }
+}
+
+module jsonText {
+  /** JSON text of a flat record of strings and booleans, which always serializes. @throws {never} */
+  export function encodeFlat(value: Readonly<Record<string, string | boolean>>): string {
+    return JSON.stringify(value)
   }
 }

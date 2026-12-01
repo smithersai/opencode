@@ -28,7 +28,9 @@ export const invoke = effect (plan: Plan, input: unknown): unknown!unknown!HttpC
   const decoded = text === "" ? Option.some(null) : json ? decodeJson(text) : Option.none()
   const parsed = json ? Option.getOrElse(decoded, () => text) : text === "" ? null : text
   if (response.status < 200 || response.status >= 300) {
-    const rendered = typeof parsed === "string" ? parsed : (JSON.stringify(parsed) ?? "")
+    const rendered = typeof parsed === "string"
+      ? parsed
+      : ((try Effect.orDie(Effect.try({ try: () => JSON.stringify(parsed), catch: (error) => error }))) ?? "")
     const summary = rendered === "" || rendered === "null"
       ? "no response body"
       : rendered.length > maxErrorBodyChars
@@ -47,7 +49,7 @@ const buildRequest = effect (
   input: Readonly<Record<string, unknown>>,
 ): HttpClientRequest.HttpClientRequest!ToolError => {
   // Validate model input before auth resolution can refresh credentials.
-  const url = buildUrl(plan, input)
+  const url = try Effect.orDie(Effect.try({ try: () => buildUrl(plan, input), catch: (error) => error }))
   if (url instanceof ToolError) throw url
   const missing = plan.fields.find(
     (field) => field.required && field.location !== "path" && own(input, field.inputName) === undefined,
@@ -142,54 +144,63 @@ const resolveAuth = effect (plan: Plan): AppliedAuth!unknown => {
   )
 }
 
-const buildUrl = (plan: Plan, input: Readonly<Record<string, unknown>>): string | ToolError => {
-  let url = plan.url
-  for (const field of plan.fields) {
-    if (field.location !== "path") continue
-    const item = own(input, field.inputName)
-    if (item === undefined) {
-      return toolError(`Missing required path parameter '${field.inputName}'.`)
-    }
-    const fieldValue = serializeSimple(field, item, (value) =>
-      encodeURIComponent(value).replace(
-        /[!'()*]/g,
-        (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
-      ))
-    if (fieldValue instanceof ToolError) return fieldValue
-    // URL normalization collapses encoded `.` and `..`, which could retarget the request.
-    if (fieldValue === "" || fieldValue === "." || fieldValue === "..") {
-      return toolError(`Invalid path parameter '${field.inputName}'.`)
-    }
-    url = url.replaceAll(`{${field.name}}`, fieldValue)
-  }
-  const unresolved = url.match(/\{[^{}]+\}/)
-  if (unresolved !== null) return toolError(`Unresolved path parameter ${unresolved[0]}.`)
-  return url
-}
+module requestUrl {
+  import { ToolError, toolError } from "../tool-error.vibe"
+  import { isRecord, own } from "./spec.vibe"
+  import type { Plan } from "./types.vibe"
 
-const serializeSimple = (
-  field: Plan["fields"][number],
-  value: unknown,
-  encode: (value: string) => string,
-): string | ToolError => {
-  const scalar = (item: unknown): string | ToolError =>
-    item !== null && typeof item !== "string" && typeof item !== "number" && typeof item !== "boolean"
-      ? toolError(`Parameter '${field.inputName}' contains an unsupported nested value.`)
-      : encode(String(item))
-  if (Array.isArray(value)) {
-    const items = value.map(scalar)
-    const invalid = items.find((item): item is ToolError => item instanceof ToolError)
-    return invalid ?? items.join(",")
+  /** Renders the request URL with encoded path parameters. @throws {URIError} for a lone surrogate in a value. */
+  export const buildUrl = (plan: Plan, input: Readonly<Record<string, unknown>>): string | ToolError => {
+    let url = plan.url
+    for (const field of plan.fields) {
+      if (field.location !== "path") continue
+      const item = own(input, field.inputName)
+      if (item === undefined) {
+        return toolError(`Missing required path parameter '${field.inputName}'.`)
+      }
+      const fieldValue = serializeSimple(field, item, (value) =>
+        encodeURIComponent(value).replace(
+          /[!'()*]/g,
+          (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+        ))
+      if (fieldValue instanceof ToolError) return fieldValue
+      // URL normalization collapses encoded `.` and `..`, which could retarget the request.
+      if (fieldValue === "" || fieldValue === "." || fieldValue === "..") {
+        return toolError(`Invalid path parameter '${field.inputName}'.`)
+      }
+      url = url.replaceAll(`{${field.name}}`, fieldValue)
+    }
+    const unresolved = url.match(/\{[^{}]+\}/)
+    if (unresolved !== null) return toolError(`Unresolved path parameter ${unresolved[0]}.`)
+    return url
   }
-  if (!isRecord(value)) return scalar(value)
-  const entries = Object.entries(value).flatMap<string | ToolError>(([name, item]) => {
-    const rendered = scalar(item)
-    if (rendered instanceof ToolError) return [rendered]
-    return field.explode ? [`${encode(name)}=${rendered}`] : [encode(name), rendered]
-  })
-  const invalid = entries.find((item): item is ToolError => item instanceof ToolError)
-  return invalid ?? entries.join(",")
+
+  /** @throws {never} @rethrows encode */
+  export const serializeSimple = (
+    field: Plan["fields"][number],
+    value: unknown,
+    encode: (value: string) => string,
+  ): string | ToolError => {
+    const scalar = (item: unknown): string | ToolError =>
+      item !== null && typeof item !== "string" && typeof item !== "number" && typeof item !== "boolean"
+        ? toolError(`Parameter '${field.inputName}' contains an unsupported nested value.`)
+        : encode(String(item))
+    if (Array.isArray(value)) {
+      const items = value.map(scalar)
+      const invalid = items.find((item): item is ToolError => item instanceof ToolError)
+      return invalid ?? items.join(",")
+    }
+    if (!isRecord(value)) return scalar(value)
+    const entries = Object.entries(value).flatMap<string | ToolError>(([name, item]) => {
+      const rendered = scalar(item)
+      if (rendered instanceof ToolError) return [rendered]
+      return field.explode ? [`${encode(name)}=${rendered}`] : [encode(name), rendered]
+    })
+    const invalid = entries.find((item): item is ToolError => item instanceof ToolError)
+    return invalid ?? entries.join(",")
+  }
 }
+import { buildUrl, serializeSimple } from requestUrl
 
 const serializeQuery = (
   field: Plan["fields"][number],

@@ -65,7 +65,7 @@ const layer = Layer.effect(
         catch: (error) => error,
       })))
         .all() |> Effect.orDie(%))
-      return rows.map(info)
+      return try Effect.forEach(rows, info)
     }
 
     const add = effect (input: AddInput) =>
@@ -134,7 +134,7 @@ const layer = Layer.effect(
               default: throw error;
             }
           if (!updated) throw new NotFoundError({ id: input.id })
-          return info(updated)
+          return try info(updated)
         },
         "PermissionSaved.update",
       )
@@ -166,14 +166,18 @@ const isUniqueViolation = (error: EffectDrizzleQueryError) => {
   )
 }
 
-const info = (row: typeof PermissionTable.$inferSelect): Info => ({
+// A stored time outside the DateTime range is a defect.
+const dateTime = (millis: number) =>
+  Effect.orDie(Effect.try({ try: () => DateTime.makeUnsafe(millis), catch: (error) => error }))
+
+const info = effect (row: typeof PermissionTable.$inferSelect): Info!! => ({
   id: row.id,
   projectID: row.project_id,
   action: row.action,
   resource: row.resource,
   time: {
-    created: DateTime.makeUnsafe(row.time_created),
-    updated: DateTime.makeUnsafe(row.time_updated),
+    created: try dateTime(row.time_created),
+    updated: try dateTime(row.time_updated),
   },
 })
 

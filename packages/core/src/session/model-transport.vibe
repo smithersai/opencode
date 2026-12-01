@@ -114,9 +114,13 @@ const annotate = (
 }
 
 const affinity = (exchange: WebSocketChannelExchange) =>
-  `${exchange.connect.url}:${
-    Hash.sha256(JSON.stringify(Object.entries(exchange.connect.headers).sort(([a], [b]) => a.localeCompare(b))))
-  }`
+  Effect.try({
+    try: () =>
+      `${exchange.connect.url}:${
+        Hash.sha256(JSON.stringify(Object.entries(exchange.connect.headers).sort(([a], [b]) => a.localeCompare(b))))
+      }`,
+    catch: (cause) => cause,
+  }).pipe(Effect.orDie)
 
 const observationFrame = (observation: ChannelObservation) => {
   if (observation.type === "frame" || observation.type === "completed" || observation.type === "incomplete") {
@@ -317,7 +321,7 @@ export const makeLayer = (connector: WebSocketConnector) =>
         const exchange: WebSocketChannelExchange = selected
           ? { ...input, connect: { ...input.connect, url: selected.url, headers: Headers.fromInput(selected.headers) } }
           : input
-        const key = affinity(exchange)
+        const key = yield* affinity(exchange)
         const now = yield* Clock.currentTimeMillis
         const current = owner.channel
         const rotateAfterMs = exchange.connect.rotateAfterMs ?? ROTATE_AFTER_MS

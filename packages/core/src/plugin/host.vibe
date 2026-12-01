@@ -4,7 +4,6 @@ import { Plugin } from "@opencode/plugin/effect"
 import type { IntegrationMethodRegistration } from "@opencode/plugin/effect/integration"
 import { EventManifest } from "@opencode/schema/event-manifest"
 import type { Event } from "@opencode/schema/event"
-import { ServerConfig } from "@opencode/schema/mcp"
 import { App } from "../app.js"
 import { Effect, Schema, Stream } from "effect"
 import { Agent } from "../agent.js"
@@ -37,6 +36,7 @@ import { Permission } from "../permission.js"
 import { PluginHooks } from "./hooks.js"
 import type { Interface } from "../plugin.js"
 import { LayerNode } from "@opencode/util/effect/layer-node"
+import { decodeMethod, decodeReferenceSource, decodeServerConfig, decodeSkill } from editorInput
 
 const mutable = <T>(value: T) => value as DeepMutable<T>
 type RpcEvent = Event.Payload & {
@@ -394,7 +394,7 @@ export const make = effect (
                   list: (id) => editor.method.list(Integration.ID.make(id)),
                   update: (input) => editor.method.update(methodImplementation(input)),
                   remove: (id, method) =>
-                    editor.method.remove(Integration.ID.make(id), Schema.decodeUnknownSync(Integration.Method)(method)),
+                    editor.method.remove(Integration.ID.make(id), decodeMethod(method)),
                 },
               })
             }),
@@ -424,7 +424,7 @@ export const make = effect (
               callback({
                 list: () => editor.list().map(([name, config]) => [name, mutable(config)]),
                 get: (name) => mutable(editor.get(name)),
-                set: (name, config) => editor.set(name, Schema.decodeUnknownSync(ServerConfig)(config)),
+                set: (name, config) => editor.set(name, decodeServerConfig(config)),
                 update: editor.update,
                 remove: editor.remove,
               })
@@ -472,7 +472,7 @@ export const make = effect (
           transform: (callback) =>
             reference.transform((editor) => {
               callback({
-                add: (name, source) => editor.add(name, Schema.decodeUnknownSync(Reference.Source)(source)),
+                add: (name, source) => editor.add(name, decodeReferenceSource(source)),
                 remove: editor.remove,
                 list: editor.list,
                 get: editor.get,
@@ -487,7 +487,7 @@ export const make = effect (
               callback({
                 list: () => mutable(editor.list()),
                 get: editor.get,
-                add: (value) => editor.add(Schema.decodeUnknownSync(Skill.Info)(value)),
+                add: (value) => editor.add(decodeSkill(value)),
                 update: editor.update,
                 remove: editor.remove,
               })
@@ -739,4 +739,31 @@ function methodImplementation(input: IntegrationMethodRegistration): Integration
 
 function credential(value: Credential.OAuth) {
   return Credential.OAuth.make({ ...value, methodID: Integration.MethodID.make(value.methodID) })
+}
+
+module editorInput {
+  // Plugin editors validate what a plugin hands them, and an invalid value throws a SchemaError to the plugin's
+  // transform. The editor interfaces in @opencode/plugin declare no throws, so these keep an unknown contract.
+
+  import { Schema } from "effect"
+  import { ServerConfig } from "@opencode/schema/mcp"
+  import { Integration } from "../integration.vibe"
+  import { Reference } from "../reference.vibe"
+  import { Skill } from "../skill.vibe"
+
+  export function decodeMethod(value: unknown) {
+    return Schema.decodeUnknownSync(Integration.Method)(value)
+  }
+
+  export function decodeServerConfig(value: unknown) {
+    return Schema.decodeUnknownSync(ServerConfig)(value)
+  }
+
+  export function decodeReferenceSource(value: unknown) {
+    return Schema.decodeUnknownSync(Reference.Source)(value)
+  }
+
+  export function decodeSkill(value: unknown) {
+    return Schema.decodeUnknownSync(Skill.Info)(value)
+  }
 }

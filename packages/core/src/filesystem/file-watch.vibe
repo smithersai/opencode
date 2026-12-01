@@ -6,6 +6,14 @@ import { FileSystem } from "@opencode/schema/filesystem"
 import type { Location } from "@opencode/schema/location"
 import { Bus } from "../bus.js"
 import { Watcher } from "./watcher.js"
+import { locationKeyText } from locationKeys
+
+module locationKeys {
+  /** The JSON text of a directory and optional workspace ID; strings and undefined always serialize. @throws {never} */
+  export function locationKeyText(directory: string, workspaceID: string | undefined): string {
+    return JSON.stringify([directory, workspaceID])
+  }
+}
 
 export const TTL = Duration.hours(24)
 export const SWEEP_INTERVAL = Duration.minutes(5)
@@ -53,7 +61,7 @@ export const layer = (options?: Options) =>
       const scope = try Effect.scope
       const lock = try Semaphore.make(1)
       const locations = new Map<string, Map<string, Entry>>()
-      const locationKey = (location: Location.Ref) => JSON.stringify([location.directory, location.workspaceID])
+      const locationKey = (location: Location.Ref) => locationKeyText(location.directory, location.workspaceID)
 
       const remove = (key: string, file: string) => {
         const files = locations.get(key)

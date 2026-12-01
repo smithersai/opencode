@@ -2,7 +2,7 @@ import type { IntegrationOAuthMethodRegistration } from "@opencode/plugin/effect
 import type { Context } from "@opencode/plugin/effect/plugin"
 import { define } from "@opencode/plugin/effect/plugin"
 // import { Deferred, Duration, Effect, Option, Schema, Semaphore, Stream } from "effect"
-import { Deferred, Effect, Option, Schema, Semaphore, Stream } from "effect"
+import { Deferred, Effect, Exit, Option, Schema, Semaphore, Stream } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import type { Server, ServerResponse } from "node:http"
 import { App } from "../../app.js"
@@ -137,13 +137,11 @@ const signIn = (app: App.Info, savedClientID: () => string | undefined, storage:
             return
           }
           if (
-            !Effect.runSync(
-              Deferred.succeed(received, {
+            !Deferred.doneUnsafe(received, Exit.succeed({
                 code: authorizationCode,
                 clientID: url.searchParams.get("client_id") ?? undefined,
                 response,
-              }),
-            )
+              }))
           ) {
             response.writeHead(409).end("OAuth callback already received")
           }

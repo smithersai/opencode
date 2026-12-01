@@ -452,11 +452,16 @@ function fetchConfig(http: HttpClient.HttpClient, value: Credential.Key | Creden
 
 function ssoUrl(server: string, connectionID: string) {
   return normalizeServer(server).pipe(
-    Effect.map((base) => {
-      // Console only redirects to paths under its own base path after SSO.
-      const redirectTo = `${new URL(base).pathname.replace(/\/+$/, "")}/`
-      return `${base}/auth/sso/${encodeURIComponent(connectionID)}/start?redirectTo=${encodeURIComponent(redirectTo)}`
-    }),
+    Effect.flatMap((base) =>
+      Effect.try({
+        try: () => {
+          // Console only redirects to paths under its own base path after SSO.
+          const redirectTo = `${new URL(base).pathname.replace(/\/+$/, "")}/`
+          return `${base}/auth/sso/${encodeURIComponent(connectionID)}/start?redirectTo=${encodeURIComponent(redirectTo)}`
+        },
+        catch: (cause) => cause,
+      }).pipe(Effect.orDie)
+    ),
   )
 }
 

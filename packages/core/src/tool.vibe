@@ -16,6 +16,7 @@ import { SessionSchema } from "./session/schema.js"
 import { State } from "./state.js"
 import { definition, effectiveName, execute, normalizedName, normalizeContent } from "./tool/runtime.js"
 import { Wildcard } from "./util/wildcard.js"
+import { quote } from jsonText
 
 export class RegistrationError extends Schema.TaggedError<RegistrationError>()("Tool.RegistrationError", {
   name: Schema.String,
@@ -401,7 +402,7 @@ function register(tool: Tool.Info): Result.Result<ToolDefinition, RegistrationEr
 
 function namespaceError(name: string) {
   if (name.split(".").every((segment) => /^[A-Za-z0-9_-]+$/.test(segment))) return
-  return new RegistrationError({ name, message: `Invalid tool namespace: ${JSON.stringify(name)}` })
+  return new RegistrationError({ name, message: `Invalid tool namespace: ${quote(name)}` })
 }
 
 export const node = makeLocationNode({
@@ -409,3 +410,10 @@ export const node = makeLocationNode({
   layer,
   deps: [PluginHooks.node, Image.node],
 })
+
+module jsonText {
+  /** The JSON string literal of a string; serializing a string primitive cannot throw. @throws {never} */
+  export function quote(value: string): string {
+    return JSON.stringify(value)
+  }
+}

@@ -1,4 +1,5 @@
 import { castDraft, produce, type WritableDraft } from "immer"
+import { produceDraft, type Recipe } from draftRecipe
 import { pipe } from "effect"
 import { SessionEvent } from "./event.js"
 import { SessionMessage } from "./message.js"
@@ -19,6 +20,21 @@ export interface Adapter {
 
 type DraftAssistant = WritableDraft<SessionMessage.Assistant>
 
+module draftRecipe {
+  import { produce, type Draft } from "immer"
+
+  /** An immer recipe that may throw. A throw discards the draft and reaches the caller of `produceDraft`. */
+  export interface Recipe<D> {
+    /** @throws {unknown} */
+    (draft: D): void
+  }
+
+  /** `produce` for a recipe that may throw. @rethrows recipe */
+  export function produceDraft<Base, D = Draft<Base>>(base: Base, recipe: Recipe<D>): Base {
+    return produce<Base, D>(base, recipe)
+  }
+}
+
 const decodeAssistantContent = Schema.decodeUnknownSync(Schema.Array(SessionMessage.AssistantContent))
 
 const projectTerminalSnapshot = (draft: DraftAssistant, event: SessionEvent.Step.Ended | SessionEvent.Step.Failed) => {
@@ -31,11 +47,11 @@ const projectTerminalSnapshot = (draft: DraftAssistant, event: SessionEvent.Step
   }
 }
 
-export function update(adapter: Adapter, event: SessionEvent.DurableEvent) {
+export effect function update(adapter: Adapter, event: SessionEvent.DurableEvent) {
   type DraftTool = WritableDraft<SessionMessage.AssistantTool>
   type DraftText = WritableDraft<SessionMessage.AssistantText>
   type DraftReasoning = WritableDraft<SessionMessage.AssistantReasoning>
-  const created = DateTime.makeUnsafe(event.created)
+  const created = try Effect.orDie(Effect.try({ try: () => DateTime.makeUnsafe(event.created), catch: (error) => error }))
 
   const latestTool = (assistant: DraftAssistant, id: string) =>
     assistant.content.findLast((item): item is DraftTool => item.type === "tool" && item.id === id)
@@ -46,11 +62,11 @@ export function update(adapter: Adapter, event: SessionEvent.DurableEvent) {
   const latestReasoning = (assistant: DraftAssistant) =>
     assistant.content.findLast((item): item is DraftReasoning => item.type === "reasoning" && !item.time?.completed)
 
-  const updateOwnedAssistant = effect (messageID: SessionMessage.ID, recipe: (draft: DraftAssistant) => void) => {
+  const updateOwnedAssistant = effect (messageID: SessionMessage.ID, recipe: Recipe<DraftAssistant>) => {
     const assistant = try adapter.getAssistant(messageID)
     if (!assistant) return
     try adapter.updateAssistant(
-      try Effect.orDie(Effect.try({ try: () => produce(assistant, recipe), catch: (error) => error })),
+      try Effect.orDie(Effect.try({ try: () => produceDraft(assistant, recipe), catch: (error) => error })),
     )
   }
 
@@ -233,7 +249,7 @@ export function update(adapter: Adapter, event: SessionEvent.DurableEvent) {
           try adapter.updateAssistant(
             try Effect.orDie(Effect.try({
               try: () =>
-                produce(existing, (draft) => {
+                produceDraft(existing, (draft: DraftAssistant) => {
                   draft.agent = event.data.agent
                   draft.model = castDraft(event.data.model)
                   draft.retry = undefined
@@ -271,7 +287,11 @@ export function update(adapter: Adapter, event: SessionEvent.DurableEvent) {
             agent: event.data.agent,
             model: event.data.model,
             metadata: event.metadata,
-            time: { created: DateTime.makeUnsafe(event.data.started) },
+            time: {
+              created: try Effect.orDie(
+                Effect.try({ try: () => DateTime.makeUnsafe(event.data.started), catch: (error) => error }),
+              ),
+            },
             content: [],
             snapshot: event.data.snapshot ? { start: event.data.snapshot } : undefined,
           }),
@@ -502,7 +522,7 @@ export function update(adapter: Adapter, event: SessionEvent.DurableEvent) {
       "session.revert.committed": () => Effect.void,
     }),
   )
-  return project(event)
+  return try project(event)
 }
 
 export * as SessionMessageUpdater from "./message-updater.js"

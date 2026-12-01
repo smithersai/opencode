@@ -6,16 +6,48 @@ import { $ZodType, toJSONSchema } from "zod/v4/core"
 
 const formatEffectIssues = SchemaIssue.makeFormatterStandardSchemaV1()
 
-const jsonSchemas = Effect.runSync(
-  Cache.make<JsonSchema.JsonSchema, Schema.Codec<unknown> | undefined>({
-    capacity: 100,
-    lookup: effect (schema) =>
-      Effect.try({
-        try: () => jsonSchema(schema),
-        catch: () => undefined,
-      }) catch () => undefined,
-  }),
-)
+module cache {
+  import { Cache, Effect } from "effect"
+
+  /**
+   * Creates a cache synchronously. `Cache.make` completes synchronously and cannot fail, so running it cannot throw.
+   * @throws {never}
+   */
+  export function makeCacheSync<Key, A>(options: Parameters<typeof Cache.make<Key, A>>[0]) {
+    return Effect.runSync(Cache.make<Key, A>(options))
+  }
+}
+import { makeCacheSync } from cache
+
+module inputIssues {
+  import type { StandardSchemaV1 } from "@standard-schema/spec"
+
+  /** @throws {TypeError} when the provided arguments cannot be serialized. */
+  export const formatInputIssues = (tool: string, issues: ReadonlyArray<StandardSchemaV1.Issue>, value: unknown) => {
+    const details = issues.slice(0, 5).map((issue) => {
+      const path = issue.path?.reduce<string>((path, segment) => {
+        const key = typeof segment === "object" ? segment.key : segment
+        if (typeof key === "number") return `${path}[${key}]`
+        return path === "" ? String(key) : `${path}.${String(key)}`
+      }, "") || "root"
+      return `- ${path}: ${issue.message}`
+    })
+    if (issues.length > 5) details.push(`- ...and ${issues.length - 5} more ${issues.length === 6 ? "issue" : "issues"}`)
+    return `Invalid arguments for tool "${tool}":\n${details.join("\n")}\n\nArguments provided:\n${
+      JSON.stringify(value, null, 2)
+    }\n\nUpdate the arguments and call the tool again.`
+  }
+}
+import { formatInputIssues } from inputIssues
+
+const jsonSchemas = makeCacheSync<JsonSchema.JsonSchema, Schema.Codec<unknown> | undefined>({
+  capacity: 100,
+  lookup: effect (schema) =>
+    Effect.try({
+      try: () => jsonSchema(schema),
+      catch: () => undefined,
+    }) catch () => undefined,
+})
 
 export const definition = (tool: Tool.Info<any, any>): ToolDefinition => ({
   type: "tool",
@@ -59,7 +91,11 @@ export const execute = effect (tool: Tool.Info<any, any>, input: unknown, contex
 const decodeInput = effect (tool: Tool.Info<any, any>, value: unknown) => {
   const result = try validateInput(tool.input, value)
   if (result.issues) {
-    throw new Tool.Error({ message: formatInputIssues(effectiveName(tool), result.issues, value) })
+    const issues = result.issues
+    const message = try Effect.orDie(
+      Effect.try({ try: () => formatInputIssues(effectiveName(tool), issues, value), catch: (error) => error }),
+    )
+    throw new Tool.Error({ message })
   }
   return result.value
 }
@@ -78,21 +114,6 @@ const validateInput = (
         onSuccess: (value) => ({ value }),
       }))
   }
-}
-
-const formatInputIssues = (tool: string, issues: ReadonlyArray<StandardSchemaV1.Issue>, value: unknown) => {
-  const details = issues.slice(0, 5).map((issue) => {
-    const path = issue.path?.reduce<string>((path, segment) => {
-      const key = typeof segment === "object" ? segment.key : segment
-      if (typeof key === "number") return `${path}[${key}]`
-      return path === "" ? String(key) : `${path}.${String(key)}`
-    }, "") || "root"
-    return `- ${path}: ${issue.message}`
-  })
-  if (issues.length > 5) details.push(`- ...and ${issues.length - 5} more ${issues.length === 6 ? "issue" : "issues"}`)
-  return `Invalid arguments for tool "${tool}":\n${details.join("\n")}\n\nArguments provided:\n${
-    JSON.stringify(value, null, 2)
-  }\n\nUpdate the arguments and call the tool again.`
 }
 
 const jsonSchema = (schema: JsonSchema.JsonSchema) => {

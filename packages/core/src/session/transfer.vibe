@@ -74,18 +74,23 @@ const layer = Layer.effect(
         const project = yield* projects.resolve(input.location.directory)
         yield* upsertProject(db, project).pipe(Effect.orDie)
         const importedAt = yield* Clock.currentTimeMillis
-        const messages = input.data.messages.filter(isSettled).map((message, index) => {
-          const encoded = encodeMessage(message)
-          const { id: _, type, ...data } = encoded
-          return {
-            id: message.id,
-            session_id: sessionID,
-            type,
-            seq: index + 1,
-            time_created: DateTime.toEpochMillis(message.time.created),
-            data,
-          }
-        })
+        // A message that does not encode is a defect.
+        const messages = yield* Effect.try({
+          try: () =>
+            input.data.messages.filter(isSettled).map((message, index) => {
+              const encoded = encodeMessage(message)
+              const { id: _, type, ...data } = encoded
+              return {
+                id: message.id,
+                session_id: sessionID,
+                type,
+                seq: index + 1,
+                time_created: DateTime.toEpochMillis(message.time.created),
+                data,
+              }
+            }),
+          catch: (cause) => cause,
+        }).pipe(Effect.orDie)
         yield* bus
           .publish(
             SessionEvent.Created,

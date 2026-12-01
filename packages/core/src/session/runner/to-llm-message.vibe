@@ -10,8 +10,8 @@ import {
 import type { Model } from "@opencode/schema/model"
 import { Option, Schema } from "effect"
 import { base64Text, fileURLToPath } from platform
+import { attachmentKey, decodeNativeWindow } from storedHistory
 import { SessionMessage } from "../message.js"
-import { SessionHistory } from "../history.js"
 import { SessionRecentText } from "../recent-text.js"
 import type { FileAttachment } from "@opencode/schema/prompt"
 
@@ -100,7 +100,7 @@ const userAttachmentContent = (files: readonly FileAttachment[]) => {
     if (!imageMimes.has(file.mime) || file.source.type !== "inline" || !file.mention?.text) {
       return attachmentContent(file)
     }
-    const metadata = JSON.stringify([file.mime, file.name ?? null, file.description ?? null, file.mention.text])
+    const metadata = attachmentKey(file.mime, file.name ?? null, file.description ?? null, file.mention.text)
     const payloads = seen.get(metadata) ?? new Set<string>()
     if (payloads.has(file.data)) return []
     payloads.add(file.data)
@@ -110,7 +110,6 @@ const userAttachmentContent = (files: readonly FileAttachment[]) => {
 }
 
 const decodeToolInput = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
-const decodeNativeWindow = Schema.decodeUnknownSync(SessionHistory.NativeWindow)
 
 const providerMetadata = (
   provider: string,
@@ -329,6 +328,26 @@ export const toLLMMessages = (
   model: Model.Ref,
   providerMetadataKey: string = model.providerID,
 ) => messages.flatMap((message) => toLLMMessage(message, model, providerMetadataKey))
+
+module storedHistory {
+  import { Schema } from "effect"
+  import { SessionHistory } from "../history.js"
+
+  const decodeWindow = Schema.decodeUnknownSync(SessionHistory.NativeWindow)
+
+  /**
+   * Decodes a compaction's stored native window. It throws a SchemaError for a malformed window, which reaches the
+   * caller of `toLLMMessages`; that exported synchronous API declares no throws, so this keeps an unknown contract.
+   */
+  export function decodeNativeWindow(value: unknown) {
+    return decodeWindow(value)
+  }
+
+  /** JSON text of an attachment's identity; strings and nulls always serialize. @throws {never} */
+  export function attachmentKey(mime: string, name: string | null, description: string | null, mention: string) {
+    return JSON.stringify([mime, name, description, mention])
+  }
+}
 
 module platform {
   // The platform code of to-llm-message.vibe: file URLs and Buffer decoding, which a .vibe file does not use (EK4402).

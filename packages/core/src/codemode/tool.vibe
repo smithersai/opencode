@@ -1,6 +1,7 @@
 export * as CodeModeTool from "./tool.js"
 
 import { CodeMode, Namespace, Tool } from "@opencode/codemode"
+import { formatResult } from resultText
 import type {
   Content,
   Context as ToolContext,
@@ -119,7 +120,7 @@ export const create = (
         const collected = (try Ref.get(files))
           .toSorted((left, right) => left.index - right.index)
           .flatMap((item) => item.files)
-        const output = formatResult(result)
+        const output = try Effect.orDie(Effect.try({ try: () => formatResult(result), catch: (error) => error }))
         const value: typeof ExecuteOutput.Type = {
           output,
           toolCalls,
@@ -333,24 +334,6 @@ function displayInput(input: unknown): Record<string, typeof Schema.Json.Type> |
   return input as Record<string, typeof Schema.Json.Type>
 }
 
-function formatResult(result: CodeMode.Result) {
-  const output = result.ok
-    ? formatValue(result.value)
-    : [result.error.message, ...(result.error.suggestions ?? []).filter((hint) => !result.error.message.includes(hint))]
-      .join("\n")
-      .trim()
-  const warnings = result.ok && result.warnings && result.warnings.length > 0
-    ? `Warnings:\n${result.warnings.map((item) => `- [${item.kind}] ${item.message}`).join("\n")}`
-    : undefined
-  const logs = result.logs && result.logs.length > 0 ? `Logs:\n${result.logs.join("\n")}` : undefined
-  return [output, warnings, logs].filter((part) => part !== undefined && part !== "").join("\n\n")
-}
-
-function formatValue(value: CodeMode.DataValue) {
-  if (typeof value === "string") return value
-  return JSON.stringify(value, null, 2) ?? String(value)
-}
-
 function outputFiles(content: ReadonlyArray<Content>): Array<typeof ExecuteFile.Type> {
   return content.flatMap((part) => {
     if (part.type !== "file") return []
@@ -364,4 +347,28 @@ function outputFiles(content: ReadonlyArray<Content>): Array<typeof ExecuteFile.
       },
     ]
   })
+}
+
+module resultText {
+  import type { CodeMode } from "@opencode/codemode"
+
+  /** @throws {TypeError} when the result value cannot be serialized. */
+  export function formatResult(result: CodeMode.Result) {
+    const output = result.ok
+      ? formatValue(result.value)
+      : [result.error.message, ...(result.error.suggestions ?? []).filter((hint) => !result.error.message.includes(hint))]
+        .join("\n")
+        .trim()
+    const warnings = result.ok && result.warnings && result.warnings.length > 0
+      ? `Warnings:\n${result.warnings.map((item) => `- [${item.kind}] ${item.message}`).join("\n")}`
+      : undefined
+    const logs = result.logs && result.logs.length > 0 ? `Logs:\n${result.logs.join("\n")}` : undefined
+    return [output, warnings, logs].filter((part) => part !== undefined && part !== "").join("\n\n")
+  }
+
+  /** @throws {TypeError} when the value cannot be serialized. */
+  function formatValue(value: CodeMode.DataValue) {
+    if (typeof value === "string") return value
+    return JSON.stringify(value, null, 2) ?? String(value)
+  }
 }

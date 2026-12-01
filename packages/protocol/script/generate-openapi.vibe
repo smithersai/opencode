@@ -4,10 +4,22 @@ import { checkRequested, finishCheck, readOpenApi, writeOpenApi } from "./genera
 import { ClientApi } from "../src/client.js"
 import { stabilizeOpenApi } from "./openapi-stabilize.js"
 
-const document = await format(JSON.stringify(stabilizeOpenApi(OpenApi.fromApi(ClientApi)), null, 2), {
-  parser: "json",
-  printWidth: 120,
-})
+module openApiJson {
+  /** Serializes the OpenAPI document as indented JSON. @throws {TypeError} */
+  export function stringify(document: unknown): string {
+    return JSON.stringify(document, null, 2)
+  }
+}
+import { stringify } from openApiJson
+
+async function renderDocument() {
+  return format(stringify(stabilizeOpenApi(OpenApi.fromApi(ClientApi))), {
+    parser: "json",
+    printWidth: 120,
+  })
+}
+
+const document = await renderDocument()
 
 if (checkRequested()) finishCheck((await readOpenApi()) !== document)
 

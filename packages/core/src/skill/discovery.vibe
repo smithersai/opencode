@@ -106,47 +106,52 @@ const layer = Layer.effect(
 
         const hash = try Effect.try({ try: () => Hash.fast(base), catch: (cause) => cause }).pipe(Effect.orDie)
         const sourceRoot = resolvePath(global.cache, "skills", hash)
+        // An unencodable skill name is a defect.
         return try Effect.forEach(
-          data.skills.flatMap((skill) => {
-            if (!isSafeSegment(skill.name)) {
-              return []
-            }
-            if (!skill.files.includes("SKILL.md") && !skill.files.includes(`${skill.name}.md`)) {
-              return []
-            }
+          try Effect.orDie(Effect.try({
+            try: () =>
+              data.skills.flatMap((skill) => {
+                if (!isSafeSegment(skill.name)) {
+                  return []
+                }
+                if (!skill.files.includes("SKILL.md") && !skill.files.includes(`${skill.name}.md`)) {
+                  return []
+                }
 
-            const root = resolvePath(sourceRoot, skill.name)
-            if (!FSUtil.contains(sourceRoot, root) || root === sourceRoot) {
-              return []
-            }
+                const root = resolvePath(sourceRoot, skill.name)
+                if (!FSUtil.contains(sourceRoot, root) || root === sourceRoot) {
+                  return []
+                }
 
-            const skillUrl = new URL(`${encodeURIComponent(skill.name)}/`, source)
-            const versionFile = joinPath(root, ".opencode-version")
-            const files = skill.files.map((file) => {
-              if (!isSafeRelativePath(file)) return undefined
-              let resource: URL
-              try {
-                resource = new URL(file, skillUrl)
-              } catch {
-                return undefined
-              }
-              if (resource.origin !== source.origin) return undefined
+                const skillUrl = new URL(`${encodeURIComponent(skill.name)}/`, source)
+                const versionFile = joinPath(root, ".opencode-version")
+                const files = skill.files.map((file) => {
+                  if (!isSafeRelativePath(file)) return undefined
+                  let resource: URL
+                  try {
+                    resource = new URL(file, skillUrl)
+                  } catch {
+                    return undefined
+                  }
+                  if (resource.origin !== source.origin) return undefined
 
-              const destination = resolvePath(root, file)
-              if (!FSUtil.contains(root, destination) || destination === root) return undefined
-              return {
-                url: resource.href,
-                destination,
-                file,
-              }
-            })
-            if (
-              !files.every((file): file is { url: string; destination: string; file: string } => file !== undefined)
-            ) {
-              return []
-            }
-            return [{ skill, root, versionFile, files }]
-          }),
+                  const destination = resolvePath(root, file)
+                  if (!FSUtil.contains(root, destination) || destination === root) return undefined
+                  return {
+                    url: resource.href,
+                    destination,
+                    file,
+                  }
+                })
+                if (
+                  !files.every((file): file is { url: string; destination: string; file: string } => file !== undefined)
+                ) {
+                  return []
+                }
+                return [{ skill, root, versionFile, files }]
+              }),
+            catch: (cause) => cause,
+          })),
           ({ skill, root, versionFile, files }) =>
             effect {
               const version = skill.version

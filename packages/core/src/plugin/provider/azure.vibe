@@ -332,7 +332,11 @@ export function make(
           ) {
             return
           }
-          if (JSON.stringify(found) === JSON.stringify(loaded.deployments)) return
+          const unchanged = yield* Effect.try({
+            try: () => JSON.stringify(found) === JSON.stringify(loaded.deployments),
+            catch: (cause) => cause,
+          }).pipe(Effect.orDie)
+          if (unchanged) return
           const catalog = new Map(
             Array.from((yield* providers.snapshot()).records.get(Provider.ID.azure)?.models.keys() ?? [], (id) => [
               id.toLowerCase(),

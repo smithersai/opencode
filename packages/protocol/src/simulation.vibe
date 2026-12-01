@@ -1,5 +1,18 @@
 const JsonRpcID = Schema.Union([Schema.String, Schema.Number, Schema.Null])
-const decodeJson = Schema.decodeUnknownSync(Schema.Json)
+
+module jsonRpcResult {
+  import { Schema } from "effect"
+  import type { JsonRpc } from "./simulation.vibe"
+
+  const decodeJson = Schema.decodeUnknownSync(Schema.Json)
+
+  /** The JSON-RPC success response for a request id, or undefined for a notification. @throws {Schema.SchemaError} */
+  export function success(id: JsonRpc.Request["id"], result: unknown): JsonRpc.Response | undefined {
+    if (id === undefined) return undefined
+    return { jsonrpc: "2.0", id, result: decodeJson(result) }
+  }
+}
+import { success as jsonRpcSuccess } from jsonRpcResult
 
 export namespace JsonRpc {
   export const RequestFields = {
@@ -40,10 +53,7 @@ export namespace JsonRpc {
 
   export const decodeRequest = Schema.decodeUnknownSync(Request)
 
-  export function success(id: Request["id"], result: unknown): Response | undefined {
-    if (id === undefined) return undefined
-    return { jsonrpc: "2.0", id, result: decodeJson(result) }
-  }
+  export const success = jsonRpcSuccess
 
   export function failure(id: Request["id"], error: unknown): Response {
     return {

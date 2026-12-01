@@ -15,6 +15,7 @@ import { Provider } from "../../provider.js"
 import { SessionAffinity } from "../../session/affinity.js"
 import type { PluginInternal } from "../internal.js"
 import { createHeaders, hostFetch } from platform
+import { encodeFlat } from jsonText
 
 const clientID = "Ov23li8tweQw6odWQebz"
 const apiVersion = "2026-08-01"
@@ -84,7 +85,7 @@ const oauth = (app: App.Info) =>
         const device = yield* request(urls.device, {
           method: "POST",
           headers: headers(app),
-          body: JSON.stringify({ client_id: clientID, scope: "read:user" }),
+          body: encodeFlat({ client_id: clientID, scope: "read:user" }),
         }).pipe(Effect.map(Schema.decodeUnknownSync(Device)))
         const interval = Math.max(device.interval, 1) * 1000
 
@@ -92,7 +93,7 @@ const oauth = (app: App.Info) =>
           request(urls.token, {
             method: "POST",
             headers: headers(app),
-            body: JSON.stringify({
+            body: encodeFlat({
               client_id: clientID,
               device_code: device.device_code,
               grant_type: "urn:ietf:params:oauth:grant-type:device_code",
@@ -595,5 +596,12 @@ module platform {
    */
   export function createHeaders(init?: ConstructorParameters<typeof Headers>[0]): Headers {
     return new Headers(init)
+  }
+}
+
+module jsonText {
+  /** JSON text of a flat record of strings and booleans, which always serializes. @throws {never} */
+  export function encodeFlat(value: Readonly<Record<string, string | boolean>>): string {
+    return JSON.stringify(value)
   }
 }

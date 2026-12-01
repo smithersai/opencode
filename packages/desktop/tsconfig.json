@@ -22,6 +22,5 @@
   },
   "references": [{ "path": "../app" }],
   "include": ["src", "package.json"],
-  "exclude": ["src/**/*.test.ts"],
-  "vibelang": { "declarationImportStyle": "extensionless" }
+  "exclude": ["src/**/*.test.ts"]
 }

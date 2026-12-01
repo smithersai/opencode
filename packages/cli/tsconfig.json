@@ -12,6 +12,5 @@
     "noUnusedLocals": true
   },
   "exclude": ["dist", "dist-node"],
-  "references": [{ "path": "../core" }],
-  "vibelang": { "declarationImportStyle": "extensionless" }
+  "references": [{ "path": "../core" }]
 }

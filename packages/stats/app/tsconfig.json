@@ -21,6 +21,5 @@
       "~/*": ["./src/*"]
     }
   },
-  "include": ["*.ts", "src", "../core/src/resource.d.ts", "*.vibe"],
-  "vibelang": { "declarationImportStyle": "extensionless" }
+  "include": ["*.ts", "src", "../core/src/resource.d.ts", "*.vibe"]
 }

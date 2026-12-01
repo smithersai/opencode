@@ -9,6 +9,5 @@
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "noUncheckedIndexedAccess": false
   },
-  "references": [{ "path": "../core" }],
-  "vibelang": { "declarationImportStyle": "extensionless" }
+  "references": [{ "path": "../core" }]
 }

@@ -12,6 +12,5 @@
     "rootDir": "src",
     "tsBuildInfoFile": null
   },
-  "include": ["src"],
-  "vibelang": { "declarationImportStyle": "extensionless" }
+  "include": ["src"]
 }

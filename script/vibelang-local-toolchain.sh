@@ -70,5 +70,20 @@ for name in vibelang vibelang-runtime vibelang-unplugin vibelang-vite; do
   (cd "$stage/$name" && npm pack --silent --pack-destination "$out/tarballs" >/dev/null)
 done
 rm -rf "$stage"
+# The archives carry this machine's compiler build, so their bytes differ from
+# the machine that wrote bun.lock. Record their integrity in the lockfile
+# entries that name this toolchain, so bun install --frozen-lockfile accepts them.
+node -e '
+  const fs = require("fs"), crypto = require("crypto"), path = require("path")
+  const [lock, dir, prefix] = process.argv.slice(1)
+  let text = fs.readFileSync(lock, "utf8")
+  for (const file of fs.readdirSync(dir)) {
+    const integrity = "sha512-" + crypto.createHash("sha512").update(fs.readFileSync(path.join(dir, file))).digest("base64")
+    const name = prefix + "/" + file
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    text = text.replace(new RegExp("(@" + escaped + "\",[^\\n]*\")sha512-[^\"]+(\"\\])", "g"), "$1" + integrity + "$2")
+  }
+  fs.writeFileSync(lock, text)
+' "$root/bun.lock" "$out/tarballs" ".vibelang-toolchain/$full/tarballs"
 ls "$out/tarballs"
 echo ".vibelang-toolchain/$full/tarballs"

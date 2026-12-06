@@ -1,4 +1,5 @@
 {
+  "apiVersion": 1,
   "summary": "Reproduce OpenCode CLI and session regressions and check compatibility across the public protocol and TypeScript clients.",
   "flows": [
     {
@@ -92,5 +93,23 @@
     "mirror": "pull",
     "issues": "read",
     "changes": "send-upstream"
+  },
+  "contributes": {
+    "triggers": [
+      {
+        "on": "cron",
+        "flow": "gardening",
+        "cron": "55 9 * * *",
+        "timezone": "America/Los_Angeles",
+        "overlap": "skip",
+        "catchUp": "none",
+        "title": "Daily opencode fork factory gardening"
+      },
+      {
+        "on": "manual",
+        "flow": "gardening",
+        "title": "Run daily opencode fork factory gardening"
+      }
+    ]
   }
 }
